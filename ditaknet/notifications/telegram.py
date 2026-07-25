@@ -8,6 +8,8 @@ Token values must never appear in logs or API responses — only ``enabled`` fla
 from __future__ import annotations
 
 import asyncio
+import html
+import re
 
 import httpx
 from loguru import logger
@@ -52,7 +54,7 @@ class TelegramNotifier(BaseNotifier):
         payload = {
             "chat_id": self.chat_id,
             "text": text,
-            "parse_mode": "Markdown",
+            "parse_mode": "HTML",
             "disable_web_page_preview": True,
         }
 
@@ -102,7 +104,7 @@ class TelegramNotifier(BaseNotifier):
 
     @staticmethod
     def _format_message(subject: str, message: str, severity: str) -> str:
-        """Build a formatted Telegram message."""
+        """Build a stable, escaped Telegram message suitable for alerting."""
         severity_emoji = {
             "warning": "⚠️",
             "critical": "🚨",
@@ -110,8 +112,17 @@ class TelegramNotifier(BaseNotifier):
         }
         emoji = severity_emoji.get(severity, "ℹ️")
 
+        safe_subject = html.escape(subject or "Notification", quote=False)
+        safe_message = html.escape(message or "", quote=False)
+        safe_message = safe_message.replace("\n", "\n")
+
+        lines = [safe_message.strip().splitlines() if safe_message.strip() else ["No details provided."]]
+        compact_lines = []
+        for line in lines[0]:
+            compact_lines.append(re.sub(r"\s+", " ", line).strip())
+
+        body = "\n".join(compact_lines)
         return (
-            f"{emoji} *{subject}*\n"
-            f"{'─' * 28}\n"
-            f"{message}\n"
+            f"<b>{emoji} {safe_subject}</b>\n"
+            f"<pre>\n{body}\n</pre>"
         )
