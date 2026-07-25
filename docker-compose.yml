@@ -4,11 +4,8 @@
 # docs/UPGRADE.md. Starting first with unset values attaches empty volumes.
 services:
   storage-init:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: ditaknet:2.0.3
-    pull_policy: never
+    image: ghcr.io/ditaknet-sudo/ditaknet:${DITAKNET_VERSION:-2.0.2}
+    pull_policy: missing
     restart: "no"
     network_mode: none
     user: "0:0"
@@ -38,13 +35,10 @@ services:
       - ditaknet-plugins:/app/plugins
 
   ditaknet:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: ditaknet:2.0.3
+    image: ghcr.io/ditaknet-sudo/ditaknet:${DITAKNET_VERSION:-2.0.2}
     # Exact release tags are immutable. Reuse the cached image for offline
     # restarts; change DITAKNET_VERSION and run `docker compose pull` to update.
-    pull_policy: never
+    pull_policy: missing
     container_name: ditaknet-monitoring
     restart: unless-stopped
     init: true
@@ -63,8 +57,8 @@ services:
     environment:
       # Keep runtime metadata aligned when an operator upgrades only the image
       # through DITAKNET_VERSION; these override the version in runtime.env.
-      APP_VERSION: ${DITAKNET_VERSION:-2.0.3}
-      IMAGE_TAG: ${DITAKNET_VERSION:-2.0.3}
+      APP_VERSION: ${DITAKNET_VERSION:-2.0.2}
+      IMAGE_TAG: ${DITAKNET_VERSION:-2.0.2}
     ports:
       - "${DITAKNET_BIND_ADDRESS:-0.0.0.0}:${DITAKNET_PORT:-5833}:5833"
     volumes:
