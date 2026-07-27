@@ -10,6 +10,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 No changes yet.
 
+## [2.0.3] - 2026-07-27
+
+### Changed
+
+- Improved Telegram alert formatting with HTML-safe escaping and structured message blocks for reliable delivery.
+
 ## [2.0.2] - 2026-07-24
 
 ### Changed

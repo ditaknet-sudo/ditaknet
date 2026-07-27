@@ -64,7 +64,7 @@ exports.
 
 ## Version and updates
 
-Current app version: **2.0.2**.
+Current app version: **2.0.3**
 
 - Pushing code to GitHub does **not** auto-update running customer servers.
 - The existing `ghcr.io/ditaknet-sudo/ditaknet:2.0.1` image is a legacy,
