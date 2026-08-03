@@ -22,13 +22,16 @@ digest, supported platforms, and signed manifest before deployment. The root
 schema-v1 manifest and `2.0.1` image remain historical amd64-only evidence and
 cannot authorize the signed managed-update preflight.
 
-Git tag `v2.0.2` corresponds to image tag `2.0.2`. The current workflow does not
-publish or move a floating GHCR `latest` tag. A historical alias may exist, but
-it is unsupported. A restart should use the locally cached exact image; an
-upgrade explicitly selects and pulls a new SemVer and verifies its digest.
+Git tag `v2.0.2` corresponds to image tag `2.0.2`. Exact SemVer plus digest
+remains the authoritative release, upgrade, and rollback identity. The
+Install-via-YAML convenience definition uses `latest`; a separate stable-only
+workflow moves that alias to the exact digest already published in the signed
+stable feed and never rebuilds the image or promotes beta.
 
 Ready-made definitions:
 
+- `truenas/ditaknet-compose.yaml` — paste-ready Custom App YAML using the
+  promoted stable `latest` alias and persistent config storage;
 - `truenas/docker-compose.yml` — bridge network and configurable host binding;
 - `truenas/docker-compose.host-network.yml` — host network, no published ports;
 - `truenas/.env.example` — Docker Compose variables for file-based deployment.

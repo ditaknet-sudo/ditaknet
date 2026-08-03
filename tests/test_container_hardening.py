@@ -156,6 +156,35 @@ def test_workflow_actions_are_immutable_sha_pinned() -> None:
         assert re.search(r"@[0-9a-f]{40}$", action), action
 
 
+def test_latest_promotion_retags_only_the_verified_stable_digest() -> None:
+    workflow = _read(".github/workflows/promote-ghcr-latest.yml")
+
+    assert "DitakNet CI and GHCR release" in workflow
+    assert "github.event.workflow_run.conclusion == 'success'" in workflow
+    assert "startsWith(github.event.workflow_run.head_branch, 'v')" in workflow
+    assert "!contains(github.event.workflow_run.head_branch, '-')" in workflow
+    assert "github.event.workflow_run.event == 'workflow_dispatch'" in workflow
+    assert re.search(r"^\s+packages:\s*write\s*$", workflow, re.MULTILINE)
+    assert "update-feed/stable.json" in workflow
+    assert "pip install --require-hashes --requirement requirements.txt" in workflow
+    assert "verify_manifest_signatures(normalized, keyring)" in workflow
+    assert "version != expected_tag.removeprefix" in workflow
+    assert 'normalized.get("schema_version") != 2' in workflow
+    assert 'normalized.get("channel") != "stable"' in workflow
+    assert 'release.get("draft") or release.get("prerelease")' in workflow
+    assert '{"linux/amd64", "linux/arm64"}' in workflow
+    assert 'actual_digest" != "$EXPECTED_DIGEST' in workflow
+    assert "docker buildx imagetools create" in workflow
+    assert '--tag "$REGISTRY_IMAGE:latest"' in workflow
+    assert 'promoted_digest" != "$EXPECTED_DIGEST' in workflow
+    assert "docker build " not in workflow
+    assert "docker buildx build" not in workflow
+
+    uses = re.findall(r"^\s*uses:\s*([^\s#]+)", workflow, re.MULTILINE)
+    assert uses
+    assert all(re.search(r"@[0-9a-f]{40}$", action) for action in uses)
+
+
 def test_dependabot_tracks_all_release_dependency_ecosystems() -> None:
     config = _read(".github/dependabot.yml")
 

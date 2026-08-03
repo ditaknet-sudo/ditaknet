@@ -111,8 +111,9 @@ The committed keyring contains only the stable public trust anchor; its private
 key remains outside the repository in the protected stable release
 environment. The catalog submission still requires a verified `2.0.2` tag,
 multi-architecture image, attestations, GitHub Release, and promoted signed
-feed. A historical GHCR `:latest` alias may exist, but it is unsupported and
-the current workflow never moves it.
+feed. The catalog template remains pinned to exact SemVer. Only the separate
+Custom App Install-via-YAML definition follows the stable `latest` alias, which
+is promoted to the digest already declared in that signed feed.
 
 ## Quick install today (without catalog merge)
 

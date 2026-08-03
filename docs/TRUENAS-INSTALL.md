@@ -1,8 +1,10 @@
 # DitakNet — TrueNAS SCALE installation
 
-DitakNet runs as a non-root Docker application on TCP port `5833`. Install an
-immutable, exact-version image from GHCR; do not build source on TrueNAS and do
-not use a floating tag.
+DitakNet runs as a non-root Docker application on TCP port `5833`. This guide
+documents the immutable exact-version path. For the paste-ready Custom App
+definition that follows the controlled stable `latest` alias, use
+[`../DOCUMENTS_OUTSIDE_SERVER/TRUENAS_APP_INSTALL_GUIDE.md`](../DOCUMENTS_OUTSIDE_SERVER/TRUENAS_APP_INSTALL_GUIDE.md).
+Neither path builds source on TrueNAS.
 
 ```text
 ghcr.io/ditaknet-sudo/ditaknet:2.0.2
@@ -22,8 +24,9 @@ docker pull ghcr.io/ditaknet-sudo/ditaknet:2.0.2
 ```
 
 If the pull returns `manifest unknown`, the release image has not been
-published. Do not substitute `latest`; a historical alias may exist, but it is
-unsupported and the current release workflow never creates or moves it.
+published. Do not invent another SemVer. The separate Custom App path may use
+`latest` only after the stable promotion workflow verifies it against the
+signed stable feed.
 
 An existing `2.0.1` installation requires a one-time manual bootstrap because
 that legacy image has no official update feed configured by default and cannot

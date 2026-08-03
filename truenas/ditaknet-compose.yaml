@@ -1,0 +1,107 @@
+# DitakNet for TrueNAS SCALE 24.10+ — Custom App / Install via YAML.
+#
+# Production image strategy:
+#   GitHub Actions builds and validates the image, publishes it to public GHCR,
+#   and promotes a successful stable release to the `latest` tag. TrueNAS only
+#   pulls the image; it does not clone or build this repository.
+#
+# Before installing, replace every /mnt/tank path with the path for your pool,
+# create the five datasets/directories, and grant UID/GID 568:568 access.
+# Do not add passwords, tokens, or placeholder secrets to this file.
+
+name: ditaknet
+
+services:
+  ditaknet:
+    container_name: ditaknet
+    image: ghcr.io/ditaknet-sudo/ditaknet:latest
+    pull_policy: always
+    restart: unless-stopped
+    init: true
+    user: "568:568"
+    read_only: true
+    privileged: false
+    pids_limit: 256
+    stop_grace_period: 30s
+
+    security_opt:
+      - no-new-privileges=true
+    cap_drop:
+      - ALL
+    # Required for ICMP/ping monitoring while keeping all other capabilities
+    # dropped. Start with bridge networking; use host networking only when LAN
+    # discovery requirements justify its wider exposure.
+    cap_add:
+      - NET_RAW
+
+    ports:
+      - "5833:5833/tcp"
+
+    environment:
+      TZ: Etc/UTC
+      APP_ENV: production
+      APP_HOST: "0.0.0.0"
+      APP_PORT: "5833"
+      APP_DEPLOYMENT_MODE: truenas-custom-app
+      TRUENAS: "1"
+      DATABASE_URL: sqlite:////app/data/ditaknet.db
+      DATA_DIR: /app/data
+      BACKUP_DIR: /app/backups
+      LOG_DIR: /app/logs
+      PLUGIN_DIR: /app/plugins
+      HOME: /tmp
+      TMPDIR: /tmp
+      DITAKNET_UPDATE_CHANNEL: stable
+      DITAKNET_UPDATE_SIGNATURE_REQUIRED: "true"
+
+    volumes:
+      - type: bind
+        source: /mnt/tank/apps/ditaknet/data
+        target: /app/data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /mnt/tank/apps/ditaknet/backups
+        target: /app/backups
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /mnt/tank/apps/ditaknet/logs
+        target: /app/logs
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /mnt/tank/apps/ditaknet/config
+        target: /app/config
+        bind:
+          create_host_path: false
+      # DitakNet checks PLUGIN_DIR for writability during startup. Keep this
+      # extra mount even when no third-party plugins are installed.
+      - type: bind
+        source: /mnt/tank/apps/ditaknet/plugins
+        target: /app/plugins
+        bind:
+          create_host_path: false
+
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,uid=568,gid=568,mode=1770
+
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import json,urllib.request;
+          data=json.load(urllib.request.urlopen('http://127.0.0.1:5833/health',timeout=3));
+          assert data.get('status') == 'healthy', data
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

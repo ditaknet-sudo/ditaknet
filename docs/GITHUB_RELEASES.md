@@ -13,12 +13,13 @@ GitHub Release: https://github.com/ditaknet-sudo/ditaknet/releases/tag/vX.Y.Z
 GHCR image:    ghcr.io/ditaknet-sudo/ditaknet:X.Y.Z
 ```
 
-The release workflow publishes only the exact image tag. It does not update
-the GHCR `latest` alias, and an existing exact tag must never be overwritten.
-A historical `:latest` alias may exist, but it is unsupported and is never
-created or moved by this workflow. Record the image index and both platform
-digests in release evidence; a tag is readable, while the digest identifies the
-artifact bytes.
+The release workflow publishes only the exact image tag, and an existing exact
+tag must never be overwritten. After that complete transaction promotes the
+signed stable feed, `.github/workflows/promote-ghcr-latest.yml` may move the
+Custom App convenience alias `latest` to the feed's exact verified digest. It
+never rebuilds an image and never promotes beta. Record the image index and both
+platform digests in release evidence; a tag is readable, while the digest
+identifies the artifact bytes.
 
 The `v2.0.1` git tag and a legacy amd64 GHCR image exist, but the corresponding
 GitHub Release page is not published. The root `update-manifest.json` is a
