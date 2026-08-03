@@ -71,6 +71,82 @@ def test_custom_app_bridge_and_host_are_mutually_exclusive() -> None:
         )
 
 
+def test_install_via_yaml_custom_app_contract() -> None:
+    compose = _yaml("truenas/ditaknet-compose.yaml")
+    assert compose["name"] == "ditaknet"
+    assert set(compose["services"]) == {"ditaknet"}
+
+    service = compose["services"]["ditaknet"]
+    assert service["container_name"] == "ditaknet"
+    assert service["image"] == "ghcr.io/ditaknet-sudo/ditaknet:latest"
+    assert "build" not in service
+    assert service["pull_policy"] == "always"
+    assert service["restart"] == "unless-stopped"
+    assert service["ports"] == ["5833:5833/tcp"]
+    assert service["user"] == "568:568"
+    assert service["read_only"] is True
+    assert service["privileged"] is False
+    assert service["cap_drop"] == ["ALL"]
+    assert service["cap_add"] == ["NET_RAW"]
+
+    environment = service["environment"]
+    assert environment["TZ"] == "Etc/UTC"
+    assert environment["APP_PORT"] == "5833"
+    assert environment["DATABASE_URL"] == "sqlite:////app/data/ditaknet.db"
+    assert environment["DATA_DIR"] == "/app/data"
+    assert environment["BACKUP_DIR"] == "/app/backups"
+    assert environment["LOG_DIR"] == "/app/logs"
+    assert environment["PLUGIN_DIR"] == "/app/plugins"
+    assert not {
+        "ADMIN_PASSWORD",
+        "SECRET_KEY",
+        "SESSION_SECRET",
+        "JWT_SECRET",
+        "TELEGRAM_BOT_TOKEN",
+        "AGENT_REGISTRATION_KEY",
+    }.intersection(environment)
+
+    mounts = {mount["target"]: mount for mount in service["volumes"]}
+    assert set(mounts) == {
+        "/app/data",
+        "/app/backups",
+        "/app/logs",
+        "/app/config",
+        "/app/plugins",
+    }
+    assert all(
+        mount["bind"]["create_host_path"] is False for mount in mounts.values()
+    )
+
+    health_test = " ".join(str(item) for item in service["healthcheck"]["test"])
+    assert "http://127.0.0.1:5833/health" in health_test
+    assert "data.get('status') == 'healthy'" in health_test
+
+
+def test_custom_app_install_guide_covers_the_operator_flow() -> None:
+    guide = (
+        ROOT / "DOCUMENTS_OUTSIDE_SERVER/TRUENAS_APP_INSTALL_GUIDE.md"
+    ).read_text(encoding="utf-8")
+
+    for required in (
+        "Apps → Discover Apps",
+        "Install via YAML",
+        "Apps → Installed Applications",
+        "http://TRUENAS_IP:5833",
+        "http://TRUENAS_IP:5833/health",
+        "View Logs",
+        "ghcr.io/ditaknet-sudo/ditaknet:latest",
+        "/app/data",
+        "/app/backups",
+        "/app/logs",
+        "/app/config",
+        "Validation checklist",
+        "Custom App",
+    ):
+        assert required in guide
+    assert "official TrueNAS catalog application" in " ".join(guide.split())
+
+
 def test_catalog_uses_locked_official_library_and_release_image() -> None:
     version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
     lock = json.loads(

@@ -13,7 +13,10 @@ backups/
 payment_receipts/
 receipts/
 uploads/
-DOCUMENTS_OUTSIDE_SERVER/
+# Keep private operator material ignored, but publish the reviewed TrueNAS
+# Custom App guide requested for this repository.
+DOCUMENTS_OUTSIDE_SERVER/*
+!DOCUMENTS_OUTSIDE_SERVER/TRUENAS_APP_INSTALL_GUIDE.md
 PrivateActivationCodes/
 secrets/
 keys/

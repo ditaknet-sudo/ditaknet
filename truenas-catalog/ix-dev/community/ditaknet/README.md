@@ -10,9 +10,9 @@ Self-hosted local network monitoring for TrueNAS SCALE.
 - Optional host networking for better LAN discovery
 - Read-only container root filesystem with writable persistent mounts and `/tmp`
 
-Pin an exact version tag and verify its digest. A historical GHCR `:latest`
-alias may exist, but floating tags are unsupported and the current release
-workflow never creates or moves it.
+The catalog package pins an exact version tag and verifies its digest. The
+separate Custom App Install-via-YAML path can follow the controlled stable
+`latest` alias; the catalog itself never uses a floating image tag.
 
 Update checks use signature-required, channel-scoped schema-v2 metadata. Stable
 and beta feeds have separate Ed25519 keys and bind the advertised release to the

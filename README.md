@@ -64,7 +64,7 @@ exports.
 
 ## Version and updates
 
-Current app version: **2.0.3**
+Current app version: **2.0.3**.
 
 - Pushing code to GitHub does **not** auto-update running customer servers.
 - The existing `ghcr.io/ditaknet-sudo/ditaknet:2.0.1` image is a legacy,
@@ -103,9 +103,11 @@ Current app version: **2.0.3**
 - Every published version has permanent notes under
   [`release/notes/`](release/notes/); even small fixes and UI/design changes
   must be recorded there before the tag can pass CI.
-- A historical GHCR `:latest` alias may exist, but it is unsupported and the
-  current workflow never creates or moves it. Always pin an exact SemVer and
-  verify its digest.
+- The TrueNAS Install-via-YAML definition uses the controlled GHCR `:latest`
+  alias. A separate stable-only workflow moves it to the exact digest already
+  published in the signed stable feed; it never rebuilds or promotes beta.
+  Managed update preflight, rollback, and release evidence still use an exact
+  SemVer plus digest.
 - Follow [`docs/UPGRADE.md`](docs/UPGRADE.md) and
   [`docs/UPDATE_AND_MIGRATION_SAFETY.md`](docs/UPDATE_AND_MIGRATION_SAFETY.md)
   before changing an installed version.
@@ -152,7 +154,9 @@ async request loop.
 
 TrueNAS:
 
-- Quick YAML install: [`docs/TRUENAS-INSTALL.md`](docs/TRUENAS-INSTALL.md)
+- Custom App / Install via YAML:
+  [`DOCUMENTS_OUTSIDE_SERVER/TRUENAS_APP_INSTALL_GUIDE.md`](DOCUMENTS_OUTSIDE_SERVER/TRUENAS_APP_INSTALL_GUIDE.md)
+- Exact-version installation: [`docs/TRUENAS-INSTALL.md`](docs/TRUENAS-INSTALL.md)
 - Compose templates: [`truenas/`](truenas/)
 - Version pinning: [`docs/RELEASES.md`](docs/RELEASES.md)
 - Catalog submission pack: [`truenas-catalog/`](truenas-catalog/)

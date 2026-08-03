@@ -7,11 +7,12 @@
 | `v2.0.2` | `ghcr.io/ditaknet-sudo/ditaknet:2.0.2` | Release target; it becomes supported only after the tag, image, attestations, GitHub Release, and signed feed are all public and verified |
 | `v2.0.1` | `ghcr.io/ditaknet-sudo/ditaknet:2.0.1` | Git tag and legacy amd64 image exist; GitHub Release page is not published |
 | `v2.0.0` | `ghcr.io/ditaknet-sudo/ditaknet:2.0.0` | Previous legacy image |
-| none | `ghcr.io/ditaknet-sudo/ditaknet:latest` | A historical alias may exist; unsupported and never published or moved by the current workflow |
+| stable alias | `ghcr.io/ditaknet-sudo/ditaknet:latest` | Custom App convenience pointer; promoted only to the exact digest in the signed stable feed, never used as release evidence |
 
-Git tags include `v`; image tags do not. Stable deployments always pin a full
-`X.Y.Z` tag and should record the resolved image digest. Never overwrite or
-retag a published version.
+Git tags include `v`; image tags do not. Deterministic deployments, update
+preflight, and rollback always use a full `X.Y.Z` tag and recorded digest. The
+Custom App `latest` track is mutable by design. Never overwrite or retag a
+published SemVer.
 
 Source changes made after a release tag are unreleased until a new SemVer is
 created and the release workflow succeeds. The `2.0.1` artifact never gains

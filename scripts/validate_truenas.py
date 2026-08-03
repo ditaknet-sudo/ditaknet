@@ -3,7 +3,7 @@
 
 The default gate is deterministic and offline. ``--check-upstream`` also
 checks the pinned library lock against TrueNAS' official ``library/hashes.yaml``.
-``--compose-config`` asks Docker Compose to normalize both Custom App files
+``--compose-config`` asks Docker Compose to normalize all Custom App files
 without creating containers.
 """
 
@@ -33,6 +33,7 @@ SOURCE_VERSION = re.compile(
     r"[0-9]+\.[0-9]+\.[0-9]+(?:-(?:beta|rc)\.[0-9]+)?"
 )
 WRITABLE_TARGETS = {"/app/data", "/app/logs", "/app/backups", "/app/plugins"}
+INSTALL_YAML_TARGETS = WRITABLE_TARGETS | {"/app/config"}
 
 
 class UniqueKeyLoader(yaml.SafeLoader):
@@ -159,12 +160,84 @@ def _validate_compose(relative: str, *, host_network: bool, errors: list[str]) -
         errors.append(f"{relative}: writable /tmp tmpfs is required with read-only rootfs")
 
 
+def _validate_install_yaml(errors: list[str]) -> None:
+    relative = "truenas/ditaknet-compose.yaml"
+    try:
+        document = _yaml(relative)
+        service = document["services"]["ditaknet"]
+    except (OSError, UnicodeError, ValueError, yaml.YAMLError, KeyError, TypeError) as exc:
+        errors.append(f"{relative}: cannot load DitakNet service: {exc}")
+        return
+
+    if document.get("name") != "ditaknet":
+        errors.append(f"{relative}: top-level app name must be ditaknet")
+    if set(document.get("services", {})) != {"ditaknet"}:
+        errors.append(f"{relative}: must define exactly one ditaknet service")
+    if service.get("container_name") != "ditaknet":
+        errors.append(f"{relative}: container_name must be ditaknet")
+    if service.get("image") != f"{IMAGE_REPOSITORY}:latest":
+        errors.append(f"{relative}: Custom App image must pull the promoted latest tag")
+    if "build" in service:
+        errors.append(f"{relative}: TrueNAS must pull GHCR instead of building source")
+    if service.get("pull_policy") != "always":
+        errors.append(f"{relative}: latest requires pull_policy always")
+    if service.get("restart") != "unless-stopped":
+        errors.append(f"{relative}: restart must be unless-stopped")
+    if service.get("ports") != ["5833:5833/tcp"]:
+        errors.append(f"{relative}: bridge port must be 5833:5833/tcp")
+    if service.get("user") != "568:568" or service.get("read_only") is not True:
+        errors.append(f"{relative}: runtime must be non-root 568:568 with read-only rootfs")
+    if service.get("privileged") is not False:
+        errors.append(f"{relative}: privileged must be false")
+    if service.get("cap_drop") != ["ALL"] or service.get("cap_add") != ["NET_RAW"]:
+        errors.append(f"{relative}: only NET_RAW may remain after dropping capabilities")
+
+    environment = service.get("environment", {})
+    if environment.get("TZ") != "Etc/UTC":
+        errors.append(f"{relative}: TZ must have a safe operator-editable default")
+    forbidden_env = {
+        "ADMIN_PASSWORD",
+        "SECRET_KEY",
+        "SESSION_SECRET",
+        "JWT_SECRET",
+        "TELEGRAM_BOT_TOKEN",
+        "AGENT_REGISTRATION_KEY",
+    }
+    included_secrets = forbidden_env.intersection(environment)
+    if included_secrets:
+        errors.append(f"{relative}: must not contain secret fields {sorted(included_secrets)!r}")
+
+    targets: set[str] = set()
+    for mount in service.get("volumes", []):
+        if not isinstance(mount, dict):
+            errors.append(f"{relative}: persistent mounts must use long bind syntax")
+            continue
+        target = mount.get("target")
+        if isinstance(target, str):
+            targets.add(target)
+        if mount.get("type") != "bind":
+            errors.append(f"{relative}: {target!r} must be a bind mount")
+        if mount.get("bind", {}).get("create_host_path") is not False:
+            errors.append(f"{relative}: {target!r} must fail if its dataset is missing")
+    if targets != INSTALL_YAML_TARGETS:
+        errors.append(f"{relative}: persistent targets are {sorted(targets)!r}")
+
+    health_test = " ".join(
+        str(item) for item in service.get("healthcheck", {}).get("test", [])
+    )
+    if "http://127.0.0.1:5833/health" not in health_test:
+        errors.append(f"{relative}: healthcheck must call /health on port 5833")
+    if "data.get('status') == 'healthy'" not in health_test:
+        errors.append(f"{relative}: healthcheck must assert healthy JSON status")
+
+
 def validate(*, check_upstream: bool = False, compose_config: bool = False) -> list[str]:
     errors: list[str] = []
 
     yaml_files = [
         "truenas/docker-compose.yml",
         "truenas/docker-compose.host-network.yml",
+        "truenas/ditaknet-compose.yaml",
         CATALOG / "app.yaml",
         CATALOG / "item.yaml",
         CATALOG / "ix_values.yaml",
@@ -183,6 +256,7 @@ def validate(*, check_upstream: bool = False, compose_config: bool = False) -> l
     _validate_compose(
         "truenas/docker-compose.host-network.yml", host_network=True, errors=errors
     )
+    _validate_install_yaml(errors)
 
     try:
         version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
@@ -339,7 +413,11 @@ def validate(*, check_upstream: bool = False, compose_config: bool = False) -> l
             errors.append(f"official TrueNAS library hash check failed: {exc}")
 
     if compose_config:
-        for relative in ("truenas/docker-compose.yml", "truenas/docker-compose.host-network.yml"):
+        for relative in (
+            "truenas/docker-compose.yml",
+            "truenas/docker-compose.host-network.yml",
+            "truenas/ditaknet-compose.yaml",
+        ):
             try:
                 completed = subprocess.run(
                     ["docker", "compose", "-f", str(ROOT / relative), "config", "--quiet"],
@@ -368,7 +446,7 @@ def main() -> int:
     parser.add_argument(
         "--compose-config",
         action="store_true",
-        help="run docker compose config --quiet for bridge and host variants",
+        help="run docker compose config --quiet for all Custom App variants",
     )
     args = parser.parse_args()
     errors = validate(

@@ -193,8 +193,10 @@ An offline restart should use an already cached exact image (`pull_policy:
 missing`). An offline rollback must not depend on `latest`, a mutable tag, or a
 GitHub page being reachable.
 
-The GHCR `:latest` alias is unsupported even if a historical alias is visible;
-the current release workflow never creates or moves it.
+The GHCR `:latest` alias is supported only as the convenience selector in the
+Custom App YAML and is moved only to a verified signed-stable digest. It remains
+unsuitable for offline rollback, migration evidence, or state recovery; those
+operations require the recorded exact SemVer and digest.
 
 ## Post-change acceptance
 
