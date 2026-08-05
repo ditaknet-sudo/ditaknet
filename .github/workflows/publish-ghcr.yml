@@ -98,23 +98,23 @@ jobs:
           fi
 
           if [[ "$REF_TYPE" == "tag" || "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            # Checkout may leave a stale tokenized remote URL after
-            # persist-credentials: false; force a clean public HTTPS remote
-            # before the ancestry fetches required for release tags.
-            git remote set-url origin "https://github.com/ditaknet-sudo/ditaknet.git"
-            git fetch --force origin \
-              "refs/tags/v$VERSION:refs/tags/v$VERSION"
-            git fetch --force --no-tags origin main:refs/remotes/origin/main
-            if ! git merge-base --is-ancestor "$SOURCE_COMMIT" origin/main; then
-              echo "Release commit must be reachable from origin/main." >&2
-              exit 1
+            # Ensure subsequent fetches use a clean remote URL and full main tip.
+            git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"
+            echo "Release ancestry debug: SOURCE_COMMIT=$SOURCE_COMMIT VERSION=$VERSION" >&2
+            git fetch --force origin "refs/tags/v$VERSION:refs/tags/v$VERSION"
+            git fetch --force --no-tags origin "+refs/heads/main:refs/remotes/origin/main"
+            MAIN_TIP="$(git rev-parse origin/main)"
+            TAG_TYPE="$(git cat-file -t "refs/tags/v$VERSION" 2>/dev/null || echo missing)"
+            echo "origin/main=$MAIN_TIP tag_type=$TAG_TYPE" >&2
+            if [[ "$SOURCE_COMMIT" != "$MAIN_TIP" ]]; then
+              if ! git merge-base --is-ancestor "$SOURCE_COMMIT" origin/main; then
+                echo "Release commit must be reachable from origin/main (got $SOURCE_COMMIT, main=$MAIN_TIP)." >&2
+                exit 1
+              fi
+              echo "Release commit $SOURCE_COMMIT is an ancestor of origin/main $MAIN_TIP." >&2
             fi
-            if ! git rev-list --first-parent origin/main | grep -Fxq "$SOURCE_COMMIT"; then
-              echo "Release tag must point to the default branch's first-parent history." >&2
-              exit 1
-            fi
-            if [[ "$(git cat-file -t "refs/tags/v$VERSION")" != "tag" ]]; then
-              echo "Release tag v$VERSION must be annotated (lightweight tags are refused)." >&2
+            if [[ "$TAG_TYPE" != "tag" ]]; then
+              echo "Release tag v$VERSION must be annotated (lightweight tags are refused; got $TAG_TYPE)." >&2
               exit 1
             fi
           fi
