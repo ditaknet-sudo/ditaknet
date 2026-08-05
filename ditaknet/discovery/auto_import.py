@@ -14,7 +14,7 @@ from ditaknet.discovery.services import recommended_checks
 from ditaknet.discovery.naming import clean_hostname, resolve_device_name_from_record
 from ditaknet.profiles.device_profiles import normalize_device_type
 
-_INFRA_SKIP_TYPES = frozenset({"mobile_phone"})
+_INFRA_SKIP_TYPES = frozenset({"mobile_phone", "phone", "tablet"})
 
 
 async def _employee_device_keys() -> tuple[set[str], set[str], set[str]]:
@@ -102,12 +102,29 @@ async def import_discovered_device(
         host_type=host_type,
         tags="auto-discovered",
     )
+    meta_raw = device.get("raw_metadata_json") or "{}"
+    try:
+        meta = json.loads(meta_raw) if isinstance(meta_raw, str) else dict(meta_raw or {})
+    except (TypeError, json.JSONDecodeError):
+        meta = {}
+    if not isinstance(meta, dict):
+        meta = {}
+    meta.setdefault("confidence", int(device.get("confidence") or 0))
+    meta.setdefault("detected_type", str(device.get("detected_type") or "unknown"))
+    meta.setdefault("discovery_source", str(device.get("discovery_source") or ""))
+    if device.get("open_ports") and "open_ports" not in meta:
+        try:
+            meta["open_ports"] = json.loads(device.get("open_ports") or "[]")
+        except (TypeError, json.JSONDecodeError):
+            meta["open_ports"] = []
     await db.update_host(
         host["id"],
         mac_address=str(device.get("mac_address") or ""),
         hostname=str(device.get("hostname") or ""),
+        vendor=str(device.get("vendor") or ""),
         last_ip=str(device.get("ip_address") or ""),
         discovery_device_id=device_id,
+        discovery_metadata_json=json.dumps(meta),
     )
     await db.mark_discovered_device_imported(device_id, int(host["id"]))
     await discovery_store.mark_discovery_inventory_address_imported(

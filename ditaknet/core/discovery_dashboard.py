@@ -40,6 +40,16 @@ def enrich_inventory_row(item: dict) -> dict:
         row["open_ports_list"] = json.loads(item.get("open_ports") or "[]")
     except (TypeError, json.JSONDecodeError):
         row["open_ports_list"] = []
+    # Never fabricate MAC — only show what was discovered.
+    if not str(row.get("mac_address") or "").strip():
+        row["mac_address"] = ""
+        meta_raw = item.get("raw_metadata_json") or "{}"
+        try:
+            meta = json.loads(meta_raw) if isinstance(meta_raw, str) else (meta_raw or {})
+        except (TypeError, json.JSONDecodeError):
+            meta = {}
+        if isinstance(meta, dict):
+            row["mac_status"] = meta.get("mac_status") or "not_discovered"
     return row
 
 

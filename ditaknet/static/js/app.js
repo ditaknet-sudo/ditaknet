@@ -136,11 +136,23 @@
   function setCollapsed(collapsed) {
     shell.classList.toggle("sidebar-collapsed", collapsed && !isMobile());
     updateCollapseAria(collapsed && !isMobile());
+    updateCollapsedTitles(collapsed && !isMobile());
     try {
       localStorage.setItem(STORAGE_KEY, collapsed ? "1" : "0");
     } catch (err) {
       /* ignore */
     }
+  }
+
+  function updateCollapsedTitles(collapsed) {
+    sidebar.querySelectorAll(".sidebar-nav-item, .sidebar-link").forEach(function (link) {
+      var label = link.getAttribute("data-label") || link.getAttribute("aria-label") || "";
+      if (collapsed && label) {
+        link.setAttribute("title", label);
+      } else {
+        link.removeAttribute("title");
+      }
+    });
   }
 
   function isCollapsed() {
@@ -229,6 +241,17 @@
   });
 
   restoreCollapsedState();
+
+  // Keep the active nav item visible inside the fixed sidebar rail.
+  var navScroll = document.getElementById("sidebar-nav-scroll");
+  if (navScroll) {
+    var active = navScroll.querySelector(
+      ".sidebar-nav-item.is-active, .sidebar-link.is-active, .sidebar-link.active"
+    );
+    if (active && typeof active.scrollIntoView === "function") {
+      active.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }
 })();
 
 (function () {

@@ -155,19 +155,22 @@
   {% elif scan_devices %}
   <form method="post" action="/discovery/import">
     <div class="table-responsive"><table class="table table-sm">
-      <thead><tr><th></th><th>IP</th><th>{{ t('discovery.hostname') }}</th><th>MAC</th><th>{{ t('discovery.vendor') }}</th><th>{{ t('discovery.type') }}</th><th>{{ t('discovery.confidence') }}</th><th>{{ t('discovery.ports') }}</th><th>{{ t('network_discovery.device_evidence') }}</th></tr></thead>
+      <thead><tr><th></th><th>IP</th><th>MAC</th><th>{{ t('discovery.vendor') }}</th><th>{{ t('discovery.hostname') }}</th><th>{{ t('discovery.type') }}</th><th>{{ t('discovery.confidence') }}</th><th>Source</th><th>Status</th><th>Last seen</th><th>{{ t('discovery.ports') }}</th><th>{{ t('network_discovery.device_evidence') }}</th></tr></thead>
       <tbody>
       {% for d in scan_devices %}
         <tr>
           <td><input type="checkbox" name="device_ids" value="{{ d.id }}"></td>
-          <td class="font-monospace">{{ d.ip_address }}</td>
-          <td>{{ d.hostname or '-' }}</td>
-          <td class="small">{{ d.mac_address or '-' }}</td>
-          <td>{{ d.vendor or '-' }}</td>
+          <td class="font-monospace"><a href="/discovery/devices/{{ d.id }}/detail" class="text-decoration-none">{{ d.ip_address }}</a></td>
+          <td class="small font-monospace" title="{{ d.mac_status or '' }}">{% if d.mac_address %}{{ d.mac_address }}{% else %}—{% endif %}</td>
+          <td>{{ d.vendor or '—' }}</td>
+          <td>{{ d.hostname or '—' }}</td>
           <td>{{ d.detected_type }}</td>
           <td>{{ d.confidence }}%</td>
-          <td class="small">{{ d.open_ports_list|join(', ') if d.open_ports_list else '-' }}</td>
-          <td class="small">{{ d.evidence|join('; ') if d.evidence else '-' }}</td>
+          <td class="small">{{ d.discovery_source or '—' }}</td>
+          <td class="small">{{ d.device_state or 'seen' }}</td>
+          <td class="small">{{ d.last_seen_at or '—' }}</td>
+          <td class="small">{{ d.open_ports_list|join(', ') if d.open_ports_list else '—' }}</td>
+          <td class="small">{{ d.evidence|join('; ') if d.evidence else '—' }}</td>
         </tr>
       {% endfor %}
       </tbody>

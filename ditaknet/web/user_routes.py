@@ -69,7 +69,7 @@ async def users_settings_page(
             "error": error,
             "current_user": user,
             "languages": supported_languages(),
-            "t": lambda k, **kw: translate(k, request.session.get("lang", "en"), **kw),
+            "t": (lambda k, *a, **kw: (lambda _t: (a[0] if a and (_t == k or not _t) else _t))(translate(k, request.session.get("lang", "en"), **kw))),
         },
     )
 

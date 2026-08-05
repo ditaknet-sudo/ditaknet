@@ -28,8 +28,20 @@ async def _credentials_from_request(request: Request) -> tuple[str, str]:
 @router.post("/login")
 async def login(request: Request) -> dict:
     username, password = await _credentials_from_request(request)
-    # Use the same auth resolver as the web dashboard so first-run setup admins
-    # and env fallback admins behave consistently.
+    if await db.count_users(active_only=True) == 0:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Setup required",
+        )
+    account = await db.get_user_by_username(username)
+    if not account or not account.get("is_active"):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid username or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    # Use the same auth resolver as the web dashboard so hashed DB users behave
+    # consistently across session and JWT clients.
     user = await authenticate_user(username, password)
     if not user:
         try:

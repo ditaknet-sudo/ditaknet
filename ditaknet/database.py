@@ -540,6 +540,112 @@ CREATE INDEX IF NOT EXISTS idx_branch_presence_office ON branch_presence_events(
 CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_notifications_dedupe ON notifications(dedupe_key);
 
+CREATE TABLE IF NOT EXISTS employee_remote_links (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id          INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    token_hash           TEXT    NOT NULL UNIQUE,
+    device_name          TEXT    NOT NULL DEFAULT 'Mobile App',
+    device_identifier    TEXT    NOT NULL DEFAULT '',
+    enabled              INTEGER NOT NULL DEFAULT 1,
+    created_at           TEXT    NOT NULL,
+    updated_at           TEXT,
+    last_used_at         TEXT,
+    expires_at           TEXT,
+    revoked_at           TEXT,
+    created_by_user_id   TEXT    NOT NULL DEFAULT '',
+    last_ip              TEXT    NOT NULL DEFAULT '',
+    last_user_agent      TEXT    NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS employee_remote_checkin_events (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id          INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    remote_link_id       INTEGER NOT NULL REFERENCES employee_remote_links(id) ON DELETE CASCADE,
+    office_id            INTEGER REFERENCES offices(id) ON DELETE SET NULL,
+    event_type           TEXT    NOT NULL,
+    event_time_client    TEXT,
+    event_time_server    TEXT    NOT NULL,
+    latitude             REAL,
+    longitude            REAL,
+    location_accuracy    REAL,
+    public_ip            TEXT    NOT NULL DEFAULT '',
+    local_ip             TEXT    NOT NULL DEFAULT '',
+    user_agent           TEXT    NOT NULL DEFAULT '',
+    device_platform      TEXT    NOT NULL DEFAULT '',
+    browser_language     TEXT    NOT NULL DEFAULT '',
+    timezone             TEXT    NOT NULL DEFAULT '',
+    network_type         TEXT    NOT NULL DEFAULT '',
+    battery_level        REAL,
+    online_status        INTEGER,
+    metadata_json        TEXT    NOT NULL DEFAULT '{}',
+    created_at           TEXT    NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_employee_remote_links_employee ON employee_remote_links(employee_id, enabled);
+CREATE INDEX IF NOT EXISTS idx_employee_remote_links_hash ON employee_remote_links(token_hash);
+CREATE INDEX IF NOT EXISTS idx_employee_remote_events_employee ON employee_remote_checkin_events(employee_id, event_time_server DESC);
+CREATE INDEX IF NOT EXISTS idx_employee_remote_events_link ON employee_remote_checkin_events(remote_link_id, event_time_server DESC);
+
+CREATE TABLE IF NOT EXISTS integration_devices (
+    id                          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name                        TEXT    NOT NULL DEFAULT '',
+    enabled                     INTEGER NOT NULL DEFAULT 1,
+    host                        TEXT    NOT NULL DEFAULT '',
+    transport                   TEXT    NOT NULL DEFAULT 'http',
+    listen_port                 INTEGER NOT NULL DEFAULT 0,
+    external_device_id          TEXT    NOT NULL DEFAULT '',
+    auth_secret                 TEXT    NOT NULL DEFAULT '',
+    company                     TEXT    NOT NULL DEFAULT '',
+    office_id                   INTEGER REFERENCES offices(id) ON DELETE SET NULL,
+    device_model                TEXT    NOT NULL DEFAULT '',
+    adapter_key                 TEXT    NOT NULL DEFAULT 'generic_http',
+    mode                        TEXT    NOT NULL DEFAULT 'push',
+    connection_timeout_seconds  INTEGER NOT NULL DEFAULT 5,
+    retry_interval_seconds      INTEGER NOT NULL DEFAULT 30,
+    timezone                    TEXT    NOT NULL DEFAULT 'UTC',
+    event_mapping_json          TEXT    NOT NULL DEFAULT '{}',
+    auth_type_mapping_json      TEXT    NOT NULL DEFAULT '{}',
+    employee_id_mapping_json    TEXT    NOT NULL DEFAULT '{}',
+    custom_field_mapping_json   TEXT    NOT NULL DEFAULT '{}',
+    ip_whitelist_json           TEXT    NOT NULL DEFAULT '[]',
+    raw_packet_capture          INTEGER NOT NULL DEFAULT 0,
+    connection_status           TEXT    NOT NULL DEFAULT 'unknown',
+    last_connection_at          TEXT,
+    last_received_data          TEXT    NOT NULL DEFAULT '',
+    last_error                  TEXT    NOT NULL DEFAULT '',
+    created_at                  TEXT    NOT NULL,
+    updated_at                  TEXT
+);
+
+CREATE TABLE IF NOT EXISTS integration_device_events (
+    id                      INTEGER PRIMARY KEY AUTOINCREMENT,
+    device_id               INTEGER NOT NULL REFERENCES integration_devices(id) ON DELETE CASCADE,
+    company_id              TEXT    NOT NULL DEFAULT '',
+    office_id               TEXT    NOT NULL DEFAULT '',
+    external_device_id      TEXT    NOT NULL DEFAULT '',
+    employee_external_id    TEXT    NOT NULL DEFAULT '',
+    event_type              TEXT    NOT NULL DEFAULT 'unknown',
+    authentication_type     TEXT    NOT NULL DEFAULT 'unknown',
+    event_time_device       TEXT    NOT NULL DEFAULT '',
+    event_time_server       TEXT    NOT NULL DEFAULT '',
+    raw_payload_json        TEXT    NOT NULL DEFAULT '{}',
+    created_at              TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS integration_device_logs (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    device_id    INTEGER REFERENCES integration_devices(id) ON DELETE CASCADE,
+    level        TEXT    NOT NULL DEFAULT 'info',
+    message      TEXT    NOT NULL DEFAULT '',
+    detail_json  TEXT    NOT NULL DEFAULT '{}',
+    created_at   TEXT    NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_integration_devices_enabled ON integration_devices(enabled);
+CREATE INDEX IF NOT EXISTS idx_integration_devices_external ON integration_devices(external_device_id);
+CREATE INDEX IF NOT EXISTS idx_integration_events_device ON integration_device_events(device_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_integration_logs_device ON integration_device_logs(device_id, id DESC);
+
 """
 
 # Lightweight migrations for existing databases (ignored if column exists)
@@ -562,6 +668,51 @@ MIGRATION_SQL = [
     "ALTER TABLE employees ADD COLUMN notes TEXT DEFAULT ''",
     "ALTER TABLE employees ADD COLUMN default_office_id INTEGER REFERENCES offices(id) ON DELETE SET NULL",
     "ALTER TABLE employees ADD COLUMN allow_multi_office_presence INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE employees ADD COLUMN work_mode TEXT NOT NULL DEFAULT 'onsite'",
+    "ALTER TABLE employees ADD COLUMN app_checkin_token TEXT NOT NULL DEFAULT ''",
+    """CREATE TABLE IF NOT EXISTS employee_remote_links (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id          INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    token_hash           TEXT    NOT NULL UNIQUE,
+    device_name          TEXT    NOT NULL DEFAULT 'Mobile App',
+    device_identifier    TEXT    NOT NULL DEFAULT '',
+    enabled              INTEGER NOT NULL DEFAULT 1,
+    created_at           TEXT    NOT NULL,
+    updated_at           TEXT,
+    last_used_at         TEXT,
+    expires_at           TEXT,
+    revoked_at           TEXT,
+    created_by_user_id   TEXT    NOT NULL DEFAULT '',
+    last_ip              TEXT    NOT NULL DEFAULT '',
+    last_user_agent      TEXT    NOT NULL DEFAULT ''
+)""",
+    """CREATE TABLE IF NOT EXISTS employee_remote_checkin_events (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id          INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    remote_link_id       INTEGER NOT NULL REFERENCES employee_remote_links(id) ON DELETE CASCADE,
+    office_id            INTEGER REFERENCES offices(id) ON DELETE SET NULL,
+    event_type           TEXT    NOT NULL,
+    event_time_client    TEXT,
+    event_time_server    TEXT    NOT NULL,
+    latitude             REAL,
+    longitude            REAL,
+    location_accuracy    REAL,
+    public_ip            TEXT    NOT NULL DEFAULT '',
+    local_ip             TEXT    NOT NULL DEFAULT '',
+    user_agent           TEXT    NOT NULL DEFAULT '',
+    device_platform      TEXT    NOT NULL DEFAULT '',
+    browser_language     TEXT    NOT NULL DEFAULT '',
+    timezone             TEXT    NOT NULL DEFAULT '',
+    network_type         TEXT    NOT NULL DEFAULT '',
+    battery_level        REAL,
+    online_status        INTEGER,
+    metadata_json        TEXT    NOT NULL DEFAULT '{}',
+    created_at           TEXT    NOT NULL
+)""",
+    "CREATE INDEX IF NOT EXISTS idx_employee_remote_links_employee ON employee_remote_links(employee_id, enabled)",
+    "CREATE INDEX IF NOT EXISTS idx_employee_remote_links_hash ON employee_remote_links(token_hash)",
+    "CREATE INDEX IF NOT EXISTS idx_employee_remote_events_employee ON employee_remote_checkin_events(employee_id, event_time_server DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_employee_remote_events_link ON employee_remote_checkin_events(remote_link_id, event_time_server DESC)",
     "ALTER TABLE employee_presence ADD COLUMN office_id INTEGER REFERENCES offices(id) ON DELETE SET NULL",
     "ALTER TABLE employee_presence ADD COLUMN branch_agent_id INTEGER REFERENCES branch_agents(id) ON DELETE SET NULL",
     "ALTER TABLE attendance_days ADD COLUMN office_id INTEGER REFERENCES offices(id) ON DELETE SET NULL",
@@ -597,6 +748,68 @@ MIGRATION_SQL = [
     "ALTER TABLE discovery_scans ADD COLUMN diagnostic_meta_json TEXT NOT NULL DEFAULT '{}'",
     "ALTER TABLE discovery_scans ADD COLUMN permission_errors_json TEXT NOT NULL DEFAULT '[]'",
     "ALTER TABLE discovery_scans ADD COLUMN request_id TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE hosts ADD COLUMN mac_address TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE hosts ADD COLUMN hostname TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE hosts ADD COLUMN vendor TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE hosts ADD COLUMN last_ip TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE hosts ADD COLUMN discovery_device_id INTEGER",
+    "ALTER TABLE hosts ADD COLUMN discovery_metadata_json TEXT NOT NULL DEFAULT '{}'",
+    """CREATE TABLE IF NOT EXISTS integration_devices (
+    id                          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name                        TEXT    NOT NULL DEFAULT '',
+    enabled                     INTEGER NOT NULL DEFAULT 1,
+    host                        TEXT    NOT NULL DEFAULT '',
+    transport                   TEXT    NOT NULL DEFAULT 'http',
+    listen_port                 INTEGER NOT NULL DEFAULT 0,
+    external_device_id          TEXT    NOT NULL DEFAULT '',
+    auth_secret                 TEXT    NOT NULL DEFAULT '',
+    company                     TEXT    NOT NULL DEFAULT '',
+    office_id                   INTEGER REFERENCES offices(id) ON DELETE SET NULL,
+    device_model                TEXT    NOT NULL DEFAULT '',
+    adapter_key                 TEXT    NOT NULL DEFAULT 'generic_http',
+    mode                        TEXT    NOT NULL DEFAULT 'push',
+    connection_timeout_seconds  INTEGER NOT NULL DEFAULT 5,
+    retry_interval_seconds      INTEGER NOT NULL DEFAULT 30,
+    timezone                    TEXT    NOT NULL DEFAULT 'UTC',
+    event_mapping_json          TEXT    NOT NULL DEFAULT '{}',
+    auth_type_mapping_json      TEXT    NOT NULL DEFAULT '{}',
+    employee_id_mapping_json    TEXT    NOT NULL DEFAULT '{}',
+    custom_field_mapping_json   TEXT    NOT NULL DEFAULT '{}',
+    ip_whitelist_json           TEXT    NOT NULL DEFAULT '[]',
+    raw_packet_capture          INTEGER NOT NULL DEFAULT 0,
+    connection_status           TEXT    NOT NULL DEFAULT 'unknown',
+    last_connection_at          TEXT,
+    last_received_data          TEXT    NOT NULL DEFAULT '',
+    last_error                  TEXT    NOT NULL DEFAULT '',
+    created_at                  TEXT    NOT NULL,
+    updated_at                  TEXT
+)""",
+    """CREATE TABLE IF NOT EXISTS integration_device_events (
+    id                      INTEGER PRIMARY KEY AUTOINCREMENT,
+    device_id               INTEGER NOT NULL REFERENCES integration_devices(id) ON DELETE CASCADE,
+    company_id              TEXT    NOT NULL DEFAULT '',
+    office_id               TEXT    NOT NULL DEFAULT '',
+    external_device_id      TEXT    NOT NULL DEFAULT '',
+    employee_external_id    TEXT    NOT NULL DEFAULT '',
+    event_type              TEXT    NOT NULL DEFAULT 'unknown',
+    authentication_type     TEXT    NOT NULL DEFAULT 'unknown',
+    event_time_device       TEXT    NOT NULL DEFAULT '',
+    event_time_server       TEXT    NOT NULL DEFAULT '',
+    raw_payload_json        TEXT    NOT NULL DEFAULT '{}',
+    created_at              TEXT    NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS integration_device_logs (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    device_id    INTEGER REFERENCES integration_devices(id) ON DELETE CASCADE,
+    level        TEXT    NOT NULL DEFAULT 'info',
+    message      TEXT    NOT NULL DEFAULT '',
+    detail_json  TEXT    NOT NULL DEFAULT '{}',
+    created_at   TEXT    NOT NULL
+)""",
+    "CREATE INDEX IF NOT EXISTS idx_integration_devices_enabled ON integration_devices(enabled)",
+    "CREATE INDEX IF NOT EXISTS idx_integration_devices_external ON integration_devices(external_device_id)",
+    "CREATE INDEX IF NOT EXISTS idx_integration_events_device ON integration_device_events(device_id, id DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_integration_logs_device ON integration_device_logs(device_id, id DESC)",
 ]
 
 # Compatibility markers are persisted only after every additive migration has
@@ -757,6 +970,7 @@ async def init_db(db_path: Optional[str] = None) -> aiosqlite.Connection:
         await _db.execute("PRAGMA journal_mode=WAL")
         await _db.execute("PRAGMA synchronous=NORMAL")
         await _db.execute("PRAGMA foreign_keys=ON")
+        await _db.execute("PRAGMA busy_timeout=5000")
 
         # Create tables
         await _db.executescript(SCHEMA_SQL)
@@ -793,7 +1007,8 @@ async def _run_migrations(connection: aiosqlite.Connection) -> None:
         try:
             await connection.execute(sql)
         except aiosqlite.OperationalError as exc:
-            if "duplicate column" not in str(exc).lower():
+            message = str(exc).lower()
+            if "duplicate column" not in message and "already exists" not in message:
                 raise
         # Fresh databases already contain the current columns via SCHEMA_SQL.
         # Record those migrations as applied too, so every later startup can
@@ -950,6 +1165,8 @@ _FACTORY_RESET_TABLES = (
     "maintenance_tasks",
     "attendance_events",
     "attendance_days",
+    "employee_remote_checkin_events",
+    "employee_remote_links",
     "branch_presence_events",
     "branch_agents",
     "offices",
@@ -1095,22 +1312,19 @@ async def ensure_user_rbac_defaults(
         username = (
             str(stored_user_rows[0]["value"]).strip()
             if stored_user_rows
-            else settings.admin_username.strip()
+            else ""
         )
         password_hash = str(stored_hash_rows[0]["value"]) if stored_hash_rows else ""
-        if not password_hash:
-            bootstrap_password = settings.admin_password.strip()
-            if bootstrap_password.lower() not in {
-                "",
-                "change-me",
-                "changeme",
-                "admin",
-                "password",
-            }:
-                from ditaknet.security import hash_password
-
-                password_hash = hash_password(bootstrap_password)
-        if password_hash:
+        # Only migrate hashed credentials from setup/app_settings. Never bootstrap
+        # accounts from ADMIN_PASSWORD or other plaintext environment values.
+        if (
+            username
+            and password_hash
+            and (
+                password_hash.startswith("scrypt_sha256$")
+                or password_hash.startswith("pbkdf2_sha256$")
+            )
+        ):
             await conn.execute(
                 """INSERT INTO users
                    (username, full_name, email, role, is_active, is_superadmin, password_hash,
@@ -1118,7 +1332,7 @@ async def ensure_user_rbac_defaults(
                     created_at, updated_at)
                    VALUES (?, ?, ?, ?, 1, 1, ?, 0, 0, ?, 0, ?, ?)""",
                 (
-                    username or "admin",
+                    username,
                     "DitakNet Owner",
                     "",
                     "super_admin",
@@ -1130,10 +1344,31 @@ async def ensure_user_rbac_defaults(
             )
 
 
-async def count_users() -> int:
+async def count_users(*, active_only: bool = False) -> int:
     conn = await get_db()
-    rows = await conn.execute_fetchall("SELECT COUNT(*) AS cnt FROM users")
+    if active_only:
+        rows = await conn.execute_fetchall(
+            "SELECT COUNT(*) AS cnt FROM users WHERE is_active = 1"
+        )
+    else:
+        rows = await conn.execute_fetchall("SELECT COUNT(*) AS cnt FROM users")
     return int(rows[0]["cnt"] if rows else 0)
+
+
+async def list_login_accounts() -> list[dict]:
+    """Public-safe active account list for the login selector."""
+    accounts = []
+    for row in await list_users(include_inactive=False):
+        accounts.append(
+            {
+                "id": row.get("id"),
+                "username": row.get("username"),
+                "full_name": row.get("full_name") or "",
+                "role": row.get("role"),
+                "is_superadmin": bool(row.get("is_superadmin")),
+            }
+        )
+    return accounts
 
 
 async def get_user_by_username(username: str) -> Optional[dict]:
@@ -1456,11 +1691,19 @@ async def update_host(host_id: int, **fields) -> Optional[dict]:
         "network_segment",
         "rack_or_room",
         "manual_classification_enabled",
+        "mac_address",
+        "hostname",
+        "vendor",
+        "last_ip",
+        "discovery_device_id",
+        "discovery_metadata_json",
     ):
         if key in fields and fields[key] is not None:
             val = fields[key]
             if key in {"enabled", "manual_classification_enabled"}:
                 val = int(val)
+            if key == "discovery_device_id":
+                val = int(val) if val not in {"", None} else None
             sets.append(f"{key} = ?")
             vals.append(val)
     if not sets:

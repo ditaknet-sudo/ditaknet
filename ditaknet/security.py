@@ -125,14 +125,14 @@ def _verify_pbkdf2(password: str, stored_password: str) -> bool:
 
 
 def verify_password(password: str, stored_password: str) -> bool:
-    """Verify a password against scrypt, PBKDF2, or legacy plaintext settings."""
+    """Verify a password against scrypt or legacy PBKDF2 hashes only."""
     if not isinstance(password, str) or not isinstance(stored_password, str):
         return False
     if stored_password.startswith(f"{PASSWORD_SCHEME}$"):
         return _verify_scrypt(password, stored_password)
     if stored_password.startswith(f"{PBKDF2_SCHEME}$"):
         return _verify_pbkdf2(password, stored_password)
-    return hmac.compare_digest(password, stored_password)
+    return False
 
 
 def validate_password_strength(password: str) -> list[str]:
@@ -180,20 +180,38 @@ def _is_locked(row: dict[str, Any]) -> bool:
 
 
 def authenticate_admin(username: str, password: str) -> AuthenticatedUser | None:
-    """Sync auth against env-configured admin (tests and fallback)."""
-    configured_password = settings.admin_password.strip()
-    if configured_password.lower() in {"", "change-me", "changeme", "admin", "password"}:
+    """Env password login is disabled; passwords exist only as DB hashes."""
+    return None
+
+
+def locked_retry_after_seconds(row: dict[str, Any] | None) -> int | None:
+    """Return remaining lockout seconds for an account, if currently locked."""
+    if not row:
         return None
-    if not hmac.compare_digest(username, settings.admin_username):
+    locked_until = row.get("locked_until")
+    if not locked_until:
         return None
-    if not verify_password(password, configured_password):
+    try:
+        until = datetime.fromisoformat(str(locked_until))
+        if until.tzinfo is None:
+            until = until.replace(tzinfo=UTC)
+        remaining = int((until - datetime.now(UTC)).total_seconds())
+        return remaining if remaining > 0 else None
+    except Exception:
         return None
-    role = normalize_role(settings.admin_role)
-    return AuthenticatedUser(username=username, role=role, is_superadmin=role == "super_admin")
+
+
+def is_admin_login_role(row: dict[str, Any] | None) -> bool:
+    if not row:
+        return False
+    if bool(row.get("is_superadmin")):
+        return True
+    role = normalize_role(row.get("role"))
+    return role in {"admin", "super_admin"}
 
 
 async def authenticate_user(username: str, password: str) -> AuthenticatedUser | None:
-    """Authenticate DB users first, then setup/env fallback for upgrades."""
+    """Authenticate against hashed passwords stored in the users table only."""
     from ditaknet import database as db
 
     username = str(username or "").strip()
@@ -205,27 +223,20 @@ async def authenticate_user(username: str, password: str) -> AuthenticatedUser |
     except Exception:
         row = None
 
-    if row:
-        if not row.get("is_active") or _is_locked(row):
-            return None
-        if verify_password(password, str(row.get("password_hash") or "")):
-            await db.record_user_login(int(row["id"]))
-            refreshed = await db.get_user_by_id(int(row["id"]))
-            return _user_from_db_row(refreshed or row)
-        await db.record_failed_login(
-            username,
-            threshold=LOGIN_LOCK_THRESHOLD,
-            lock_minutes=LOGIN_LOCK_MINUTES,
-        )
+    if not row:
         return None
-
-    stored_user = await db.get_app_setting("admin_username")
-    stored_hash = await db.get_app_setting("admin_password_hash")
-    if stored_user and stored_hash:
-        if hmac.compare_digest(username, stored_user) and verify_password(password, stored_hash):
-            return AuthenticatedUser(username=username, role="super_admin", is_superadmin=True)
-
-    return authenticate_admin(username, password)
+    if not row.get("is_active") or _is_locked(row):
+        return None
+    if verify_password(password, str(row.get("password_hash") or "")):
+        await db.record_user_login(int(row["id"]))
+        refreshed = await db.get_user_by_id(int(row["id"]))
+        return _user_from_db_row(refreshed or row)
+    await db.record_failed_login(
+        username,
+        threshold=LOGIN_LOCK_THRESHOLD,
+        lock_minutes=LOGIN_LOCK_MINUTES,
+    )
+    return None
 
 
 def _jwt_secret() -> str:

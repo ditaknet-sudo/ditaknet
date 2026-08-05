@@ -69,25 +69,46 @@ class Scheduler:
         count = 0
         for svc in services:
             if svc["enabled"]:
-                self._add_job(svc)
-                await activity_service.record_event(
-                    "scheduler",
-                    "info",
-                    "scheduled_job_registered",
-                    f"Registered check job for {svc.get('name')}",
-                    metadata={
-                        "service_id": svc.get("id"),
-                        "interval_seconds": svc.get("interval_seconds"),
-                        "check_type": svc.get("check_type"),
-                        "target": str(svc.get("target") or ""),
-                    },
-                    source="scheduler",
-                )
+                try:
+                    self._add_job(svc)
+                except Exception as exc:
+                    logger.error(
+                        "Skipping invalid service {} during scheduler startup: {}",
+                        svc.get("id"),
+                        exc,
+                    )
+                    continue
+                try:
+                    await activity_service.record_event(
+                        "scheduler",
+                        "info",
+                        "scheduled_job_registered",
+                        f"Registered check job for {svc.get('name')}",
+                        metadata={
+                            "service_id": svc.get("id"),
+                            "interval_seconds": svc.get("interval_seconds"),
+                            "check_type": svc.get("check_type"),
+                            "target": str(svc.get("target") or ""),
+                        },
+                        source="scheduler",
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Could not record scheduler registration for service {}: {}",
+                        svc.get("id"),
+                        exc,
+                    )
                 state_val = svc.get("current_state", "unknown")
-                self.state_engine.set_state(
-                    svc["id"],
-                    ServiceState(state_val),
-                )
+                try:
+                    state = ServiceState(state_val)
+                except (TypeError, ValueError):
+                    logger.warning(
+                        "Service {} has invalid state {!r}; using unknown",
+                        svc.get("id"),
+                        state_val,
+                    )
+                    state = ServiceState.UNKNOWN
+                self.state_engine.set_state(svc["id"], state)
                 count += 1
 
         self._scheduler.start()

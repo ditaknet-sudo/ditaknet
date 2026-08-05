@@ -52,7 +52,7 @@
       <span>DitakNet</span>
     </div>
     <nav class="dash-console-actions" aria-label="Dashboard views">
-      <a href="/system/health" class="dash-console-link"><i class="bi bi-list-check"></i> Status</a>
+      <a href="/system/activity" class="dash-console-link"><i class="bi bi-list-check"></i> Status</a>
       <a href="/dashboard" class="dash-console-link active"><i class="bi bi-speedometer2"></i> Dashboard</a>
       <a href="/settings" class="dash-console-link"><i class="bi bi-gear"></i> Settings</a>
     </nav>
@@ -267,18 +267,6 @@
         <div class="dash-empty-copy">{{ t('dashboard.activity.empty') }}</div>
         {% endfor %}
       </div>
-    </section>
-
-    <section class="dash-license-widget">
-      <div class="dash-license-head">
-        <span>{{ t('license.complimentary.badge') }}</span>
-        <strong>Professional</strong>
-      </div>
-      <div class="dash-license-line">{{ t('dashboard.license.hosts') }}: {{ lic.used_hosts }}/{% if lic.max_hosts %}{{ lic.max_hosts }}{% else %}&infin;{% endif %}</div>
-      <div class="dash-license-meter"><span style="width: {{ lic.usage_percent if lic.max_hosts else 0 }}%"></span></div>
-      <div class="dash-license-line">{{ t('dashboard.license.services') }}: {{ lic.used_services }}/{% if lic.max_services %}{{ lic.max_services }}{% else %}&infin;{% endif %}</div>
-      <div class="dash-license-line">{{ t('dashboard.license.subnets') }}: {{ lic.used_subnets }}/{% if lic.max_subnets %}{{ lic.max_subnets }}{% else %}&infin;{% endif %}</div>
-      <a href="/license" class="dash-soft-button dash-soft-button--light">{{ t('dashboard.action.go') }}</a>
     </section>
   </div>
 

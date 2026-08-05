@@ -1,16 +1,93 @@
 {% extends "base.html" %}
 {% block title %}{{ t('departments') }}{% endblock %}
 {% block header %}{{ t('departments') }}{% endblock %}
-{% block actions %}<a class="btn btn-primary btn-sm" href="/departments/create">Add department</a>{% endblock %}
+{% block actions %}
+{% if can_manage_departments %}
+<button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#createDepartmentModal">
+  <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>{{ t('hr.departments.add') if t is defined else 'Add department' }}
+</button>
+{% endif %}
+{% endblock %}
 {% block content %}
-<table class="table table-sm">
-  <thead><tr><th>Name</th><th>Manager</th><th>Active</th><th>Description</th></tr></thead>
-  <tbody>
-  {% for d in departments %}
-    <tr><td>{{ d.name }}</td><td>{{ d.manager_user_id or '—' }}</td><td>{{ 'Yes' if d.is_active else 'No' }}</td><td>{{ d.description }}</td></tr>
-  {% else %}
-    <tr><td colspan="4" class="text-muted text-center">No departments yet.</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
+{% if error %}
+<div class="alert alert-danger">{{ error }}</div>
+{% endif %}
+
+<div class="table-responsive">
+  <table class="table table-sm align-middle mb-0">
+    <thead>
+      <tr>
+        <th>{{ t('hr.departments.name') if t is defined else 'Name' }}</th>
+        <th>{{ t('hr.departments.manager') if t is defined else 'Manager' }}</th>
+        <th>{{ t('common.status') if t is defined else 'Status' }}</th>
+        <th>{{ t('hr.departments.description') if t is defined else 'Description' }}</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for d in departments %}
+      <tr>
+        <td class="fw-semibold">{{ d.name }}</td>
+        <td>{{ d.manager_user_id or '—' }}</td>
+        <td>
+          {% if d.is_active %}
+          <span class="badge bg-success">{{ t('about.yes') if t is defined else 'Yes' }}</span>
+          {% else %}
+          <span class="badge bg-secondary">{{ t('about.no') if t is defined else 'No' }}</span>
+          {% endif %}
+        </td>
+        <td class="text-muted">{{ d.description or '—' }}</td>
+      </tr>
+    {% else %}
+      <tr>
+        <td colspan="4" class="text-muted text-center py-4">
+          {{ t('hr.departments.empty') if t is defined else 'No departments yet.' }}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if can_manage_departments %}
+<div class="modal fade" id="createDepartmentModal" tabindex="-1" aria-labelledby="createDepartmentModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <form method="post" action="/departments/create">
+        <div class="modal-header">
+          <h5 class="modal-title" id="createDepartmentModalLabel">{{ t('hr.departments.new') if t is defined else 'New department' }}</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ t('common.close') if t is defined else 'Close' }}"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-3">
+            <label class="form-label" for="department-name">{{ t('hr.departments.name') if t is defined else 'Name' }}</label>
+            <input class="form-control" id="department-name" name="name" required maxlength="120" autofocus>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="department-description">{{ t('hr.departments.description') if t is defined else 'Description' }}</label>
+            <input class="form-control" id="department-description" name="description" maxlength="255">
+          </div>
+          <div class="mb-0">
+            <label class="form-label" for="department-manager">{{ t('hr.departments.manager') if t is defined else 'Manager username' }}</label>
+            <input class="form-control" id="department-manager" name="manager_user_id" maxlength="120" placeholder="admin">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ t('common.close') if t is defined else 'Close' }}</button>
+          <button class="btn btn-primary" type="submit">{{ t('hr.departments.create') if t is defined else 'Create' }}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% if open_create_modal %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var el = document.getElementById('createDepartmentModal');
+  if (el && window.bootstrap) {
+    bootstrap.Modal.getOrCreateInstance(el).show();
+  }
+});
+</script>
+{% endif %}
+{% endif %}
 {% endblock %}

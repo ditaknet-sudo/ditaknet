@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import ipaddress
+import json
+import os
 import socket
+from pathlib import Path
 from typing import Iterable
 
 import psutil
@@ -16,6 +19,30 @@ _PRIVATE_NETWORKS = (
     ipaddress.ip_network("169.254.0.0/16"),
 )
 _CGNAT_NETWORK = ipaddress.ip_network("100.64.0.0/10")
+
+# Typical Docker / VM bridge pools that hide the real host LAN.
+_CONTAINER_BRIDGE_NETWORKS = (
+    ipaddress.ip_network("172.17.0.0/16"),  # docker0 default
+    ipaddress.ip_network("172.18.0.0/16"),  # compose project networks
+    ipaddress.ip_network("172.19.0.0/16"),
+    ipaddress.ip_network("172.20.0.0/16"),
+    ipaddress.ip_network("172.21.0.0/16"),
+    ipaddress.ip_network("192.168.65.0/24"),  # Docker Desktop Linux VM
+    ipaddress.ip_network("192.168.99.0/24"),  # legacy docker-machine
+)
+
+_CONTAINER_IFACE_PREFIXES = (
+    "docker",
+    "br-",
+    "veth",
+    "cni",
+    "flannel",
+    "weave",
+    "virbr",
+    "vnet",
+    "podman",
+    "nerdctl",
+)
 
 _DEFAULT_SUBNET_BY_TYPE = {
     "192.168": "192.168.1.0/24",
@@ -121,27 +148,161 @@ def prefix_length(cidr: str) -> int:
     return ipaddress.ip_network(cidr, strict=False).prefixlen
 
 
-def detect_local_subnets() -> list[str]:
-    """Infer private /24 (or shorter prefix) subnets from local interfaces."""
-    found: set[str] = set()
-    for _iface, addrs in psutil.net_if_addrs().items():
+def _is_container_iface(name: str) -> bool:
+    lower = (name or "").lower()
+    if lower in {"lo", "lo0"}:
+        return True
+    return any(lower.startswith(prefix) for prefix in _CONTAINER_IFACE_PREFIXES)
+
+
+def is_likely_container_subnet(cidr: str) -> bool:
+    """Return True for Docker/VM bridge pools that are not the host LAN."""
+    try:
+        network = ipaddress.ip_network(cidr, strict=False)
+    except ValueError:
+        return False
+    if network.version != 4:
+        return False
+    for bridge in _CONTAINER_BRIDGE_NETWORKS:
+        if network.subnet_of(bridge) or bridge.subnet_of(network) or network == bridge:
+            return True
+    # Wide 172.16/12 prefixes from a single eth0 are almost always Docker Compose.
+    if network.subnet_of(ipaddress.ip_network("172.16.0.0/12")) and network.prefixlen <= 16:
+        return True
+    return False
+
+
+def _normalize_candidate(cidr: str) -> str | None:
+    try:
+        net = ipaddress.ip_network(cidr.strip(), strict=False)
+    except ValueError:
+        return None
+    if net.version != 4 or not is_private_subnet(str(net)):
+        return None
+    return str(net)
+
+
+def _parse_subnet_csv(raw: str) -> list[str]:
+    found: list[str] = []
+    seen: set[str] = set()
+    for part in (raw or "").replace(";", ",").replace("\n", ",").split(","):
+        normalized = _normalize_candidate(part)
+        if not normalized or normalized in seen:
+            continue
+        seen.add(normalized)
+        found.append(normalized)
+    return found
+
+
+def _host_subnets_from_env() -> list[str]:
+    return _parse_subnet_csv(os.environ.get("DITAKNET_HOST_SUBNETS", ""))
+
+
+def _host_subnets_from_file() -> list[str]:
+    data_dir = Path(os.environ.get("DATA_DIR") or os.environ.get("DITAKNET_DATA_DIR") or "data")
+    path = data_dir / "host_subnets.json"
+    if not path.is_file():
+        return []
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeError):
+        return []
+    if isinstance(payload, dict):
+        raw_items = payload.get("subnets") or payload.get("cidrs") or []
+    elif isinstance(payload, list):
+        raw_items = payload
+    else:
+        return []
+    found: list[str] = []
+    seen: set[str] = set()
+    for item in raw_items:
+        normalized = _normalize_candidate(str(item))
+        if not normalized or normalized in seen:
+            continue
+        seen.add(normalized)
+        found.append(normalized)
+    return found
+
+
+def _iface_subnets() -> tuple[set[str], set[str]]:
+    lan: set[str] = set()
+    container: set[str] = set()
+    for iface, addrs in psutil.net_if_addrs().items():
+        container_iface = _is_container_iface(iface)
         for addr in addrs:
             if addr.family != socket.AF_INET or not addr.address:
                 continue
             if not is_private_ip(addr.address):
                 continue
+            cidr: str | None = None
             if addr.netmask:
                 try:
-                    iface = ipaddress.ip_interface(f"{addr.address}/{addr.netmask}")
-                    found.add(str(iface.network))
-                    continue
+                    iface_addr = ipaddress.ip_interface(f"{addr.address}/{addr.netmask}")
+                    cidr = str(iface_addr.network)
                 except ValueError:
-                    pass
-            # Fallback: assume /24 for typical homelab LANs.
-            parts = addr.address.split(".")
-            if len(parts) == 4:
-                found.add(f"{parts[0]}.{parts[1]}.{parts[2]}.0/24")
-    return sorted(found)
+                    cidr = None
+            if not cidr:
+                parts = addr.address.split(".")
+                if len(parts) == 4:
+                    cidr = f"{parts[0]}.{parts[1]}.{parts[2]}.0/24"
+            if not cidr:
+                continue
+            if container_iface or is_likely_container_subnet(cidr):
+                container.add(cidr)
+            else:
+                lan.add(cidr)
+    return lan, container
+
+
+def detect_local_subnets(*, include_container_networks: bool = False) -> list[str]:
+    """Infer private subnets suitable for LAN monitoring setup.
+
+    Prefers operator-provided host LAN hints and non-container interfaces.
+    Docker bridge networks (for example 172.18.0.0/16) are omitted unless
+    *include_container_networks* is true or no host LAN is visible.
+    """
+    lan: set[str] = set(_host_subnets_from_env())
+    lan.update(_host_subnets_from_file())
+    iface_lan, iface_container = _iface_subnets()
+    lan.update(iface_lan)
+
+    ranked_lan = sorted(lan, key=_subnet_preference_rank)
+    if ranked_lan:
+        return ranked_lan
+
+    if include_container_networks or iface_container:
+        return sorted(iface_container, key=_subnet_preference_rank)
+    return []
+
+
+def detect_container_subnets() -> list[str]:
+    """Return Docker/VM bridge networks visible inside the container."""
+    _lan, container = _iface_subnets()
+    return sorted(container, key=_subnet_preference_rank)
+
+
+def reject_container_scan_targets(subnets: list[str]) -> list[str]:
+    """Normalize subnets and reject Docker/VM bridge pools as scan targets."""
+    normalized = normalize_subnets(subnets)
+    allowed = [cidr for cidr in normalized if not is_likely_container_subnet(cidr)]
+    rejected = [cidr for cidr in normalized if is_likely_container_subnet(cidr)]
+    if rejected and not allowed:
+        raise ValueError(
+            "Docker/container networks such as 172.18.0.0/16 cannot be scanned. "
+            "Enter your real LAN CIDR (for example 192.168.10.0/24)."
+        )
+    return allowed
+
+
+def suggest_setup_subnet(local_subnets: list[str] | None = None) -> str:
+    """Pick the best subnet to pre-fill during first-run setup."""
+    candidates = list(local_subnets) if local_subnets is not None else detect_local_subnets()
+    if not candidates:
+        return ""
+    try:
+        return pick_primary_subnet(candidates)
+    except ValueError:
+        return candidates[0]
 
 
 def iter_hosts(cidr: str) -> Iterable[str]:
@@ -179,14 +340,25 @@ def normalize_subnets(subnets: list[str]) -> list[str]:
     return normalized
 
 
+def validate_scan_size(subnets: list[str], max_hosts: int) -> int:
+    """Return total hosts or reject scans large enough to exhaust the server."""
+    total = sum(subnet_host_count(cidr) for cidr in subnets)
+    if total > max_hosts:
+        raise ValueError(
+            f"Discovery scan contains {total} hosts; the configured limit is "
+            f"{max_hosts}. Split the network into smaller subnets."
+        )
+    return total
+
+
 def _subnet_preference_rank(cidr: str) -> tuple[int, int]:
     """Lower rank = better default when license allows only one subnet."""
     net = ipaddress.ip_network(cidr, strict=False)
     text = str(net)
     if text.startswith("169.254."):
         return (90, net.prefixlen)
-    if text.startswith("172.17.") or text.startswith("172.18."):
-        return (70, net.prefixlen)
+    if is_likely_container_subnet(text):
+        return (80, net.prefixlen)
     if net.prefixlen < 20:
         return (60, net.prefixlen)
     if text.startswith("192.168."):

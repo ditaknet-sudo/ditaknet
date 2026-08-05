@@ -13,13 +13,13 @@ from typing import Any, Callable, Awaitable
 import httpx
 
 from ditaknet.config import settings
-from ditaknet.discovery.arp_table import read_arp_table
+from ditaknet.discovery.arp_table import arp_capability_diagnostics, read_arp_table
 from ditaknet.discovery.classifier import classify_device
 from ditaknet.discovery.diagnostics import gateway_for_subnet, running_in_container
 from ditaknet.discovery.dns_lookup import reverse_lookup as dns_reverse_lookup
-from ditaknet.discovery.oui import lookup_vendor
+from ditaknet.discovery.oui import format_mac, lookup_vendor
 from ditaknet.discovery.ports import ScanProfile, ports_for_profile
-from ditaknet.discovery.subnet import iter_hosts
+from ditaknet.discovery.subnet import iter_hosts, validate_scan_size
 
 _TITLE_RE = re.compile(r"<title[^>]*>([^<]+)</title>", re.I)
 
@@ -104,7 +104,21 @@ async def _ping_host(ip: str, timeout: float) -> PingResult:
             for marker in ("operation not permitted", "permission denied", "raw socket", "not allowed")
         )
         return PingResult(False, text[:240], permission_error)
+    except asyncio.CancelledError:
+        if proc.returncode is None:
+            proc.kill()
+            try:
+                await proc.wait()
+            except Exception:
+                pass
+        raise
     except asyncio.TimeoutError:
+        if proc.returncode is None:
+            proc.kill()
+            try:
+                await proc.wait()
+            except Exception:
+                pass
         return PingResult(False, "ICMP ping timed out")
     except FileNotFoundError:
         return PingResult(False, "System ping command not found")
@@ -255,29 +269,34 @@ async def _dns_reverse_lookup(ip: str, timeout: float, *, nameservers: list[str]
     return await dns_reverse_lookup(ip, nameservers=nameservers, timeout=timeout)
 
 
-def _resolve_mac(ip: str, arp: dict[str, str], netbios_mac: str = "") -> str:
-    """Prefer cached ARP, refresh table after ping, then NetBIOS MAC."""
-    mac = arp.get(ip, "") or netbios_mac
-    if mac:
-        return mac
-    fresh = read_arp_table()
-    arp.update(fresh)
-    return arp.get(ip, "") or netbios_mac
-
-
 async def _ssdp_placeholder(ip: str) -> str:
     """SSDP detection placeholder — returns empty until full safe implementation."""
     return ""
 
 
 async def _snmp_placeholder(ip: str) -> str:
-    """SNMP sysDescr placeholder — no community guessing."""
-    return ""
+    """SNMP sysDescr when configured; otherwise empty (not an error)."""
+    try:
+        from ditaknet.discovery.snmp_probe import probe_snmp
+
+        result = await probe_snmp(ip)
+        if not result.get("configured"):
+            return ""
+        return str(result.get("sysDescr") or result.get("sysName") or "")
+    except Exception:
+        return ""
 
 
 async def _onvif_hint(ip: str, open_ports: set[int]) -> bool:
     """Heuristic ONVIF hint from open ports only (no auth probes)."""
     return bool(open_ports & {80, 443, 8000, 8080} and 554 in open_ports)
+
+
+def _pick_http_port(open_ports: set[int]) -> int | None:
+    for port in (443, 8443, 80, 8080, 8000):
+        if port in open_ports:
+            return port
+    return None
 
 
 class NetworkScanner:
@@ -297,6 +316,28 @@ class NetworkScanner:
         self.batch_pause_ms = batch_pause_ms or settings.discovery_batch_pause_ms
         self.ports = ports_for_profile(profile)
         self._sem = asyncio.Semaphore(self.max_concurrent)
+        self._arp_refresh_lock = asyncio.Lock()
+        self._arp_last_refresh = 0.0
+
+    async def _resolve_mac(
+        self,
+        ip: str,
+        arp: dict[str, str],
+        netbios_mac: str = "",
+    ) -> str:
+        """Refresh ARP off the event loop, at most once per second per scan."""
+        mac = arp.get(ip, "") or netbios_mac
+        if mac:
+            return mac
+        async with self._arp_refresh_lock:
+            mac = arp.get(ip, "") or netbios_mac
+            if mac:
+                return mac
+            now = time.monotonic()
+            if now - self._arp_last_refresh >= 1.0:
+                arp.update(await asyncio.to_thread(read_arp_table))
+                self._arp_last_refresh = time.monotonic()
+        return arp.get(ip, "") or netbios_mac
 
     async def scan_subnets(
         self,
@@ -306,18 +347,68 @@ class NetworkScanner:
         on_progress: Callable[[ScanProgress], Awaitable[None]] | None = None,
         should_cancel: Callable[[], bool] | None = None,
     ) -> list[DiscoveredHost]:
+        validate_scan_size(subnets, settings.discovery_max_hosts_per_scan)
         hosts: list[tuple[str, str]] = []
         for cidr in subnets:
             for ip in iter_hosts(cidr):
                 hosts.append((ip, cidr))
         progress.total = len(hosts)
-        progress.probe_methods = ["icmp_ping", "tcp_connect"]
+        progress.probe_methods = ["icmp_ping", "tcp_connect", "arp_table"]
         if subnets:
             progress.gateway_ip = gateway_for_subnet(subnets[0])
         self._nameservers = _discovery_nameservers(progress.gateway_ip)
-        arp = read_arp_table()
+        arp = await asyncio.to_thread(read_arp_table)
+
+        # Optional router ARP + DHCP enrichment (never invents devices without evidence).
+        dhcp_index: dict[str, Any] = {}
+        try:
+            from ditaknet.discovery.dhcp_leases import leases_to_ip_index, load_dhcp_leases_from_settings
+            from ditaknet.discovery.mikrotik import fetch_mikrotik_arp
+
+            leases = await load_dhcp_leases_from_settings()
+            dhcp_index = leases_to_ip_index(leases)
+            for lease in leases:
+                if lease.ip and lease.mac and lease.ip not in arp:
+                    arp[lease.ip] = format_mac(lease.mac)
+            for row in await fetch_mikrotik_arp():
+                ip = str(row.get("ip") or "")
+                mac = format_mac(str(row.get("mac") or ""))
+                if ip and mac:
+                    arp[ip] = mac
+            if leases or arp:
+                progress.probe_methods.append("dhcp_or_router")
+        except Exception:
+            dhcp_index = {}
+
+        for item in arp_capability_diagnostics(arp_count=len(arp)):
+            if item not in progress.diagnostics:
+                progress.diagnostics.append(item)
+
+        self._dhcp_index = dhcp_index
         results: list[DiscoveredHost] = []
         batch_size = max(self.max_concurrent * 2, 4)
+
+        # Include ARP/DHCP IPs in the scan set even if they would not pass ICMP/TCP.
+        known_ips = {ip for ip, _cidr in hosts}
+        for cidr in subnets:
+            try:
+                from ipaddress import ip_network
+
+                network = ip_network(cidr, strict=False)
+            except ValueError:
+                continue
+            for ip, mac in list(arp.items()):
+                if ip in known_ips:
+                    continue
+                try:
+                    from ipaddress import ip_address
+
+                    if ip_address(ip) in network:
+                        hosts.append((ip, cidr))
+                        known_ips.add(ip)
+                except ValueError:
+                    continue
+        progress.total = len(hosts)
 
         for batch_start in range(0, len(hosts), batch_size):
             if should_cancel and should_cancel():
@@ -376,17 +467,24 @@ class NetworkScanner:
                 if ip == progress.gateway_ip:
                     progress.gateway_checked = True
                     progress.gateway_reachable = bool(reachable or open_ports)
-                if not reachable and not open_ports:
-                    return None
 
                 netbios_name = ""
                 netbios_mac = ""
-                try:
-                    netbios_name, netbios_mac = await _netbios_probe(ip, min(1.0, self.timeout_seconds))
-                except Exception:
-                    pass
+                # Skip expensive NetBIOS for clearly unreachable hosts without ARP evidence.
+                arp_mac_hint = format_mac(arp.get(ip, ""))
+                dhcp_hint = getattr(self, "_dhcp_index", {}).get(ip)
+                if reachable or open_ports or arp_mac_hint or dhcp_hint:
+                    try:
+                        netbios_name, netbios_mac = await _netbios_probe(ip, min(1.0, self.timeout_seconds))
+                    except Exception:
+                        pass
+                elif not reachable and not open_ports:
+                    return None
 
-                mac = _resolve_mac(ip, arp, netbios_mac)
+                mac = format_mac(await self._resolve_mac(ip, arp, netbios_mac))
+                dhcp = dhcp_hint
+                if dhcp and not mac and getattr(dhcp, "mac", ""):
+                    mac = format_mac(dhcp.mac)
 
                 dns_name = await _dns_reverse_lookup(
                     ip,
@@ -394,16 +492,31 @@ class NetworkScanner:
                     nameservers=self._nameservers,
                 )
 
-                vendor = lookup_vendor(mac)
+                vendor = lookup_vendor(mac) if mac else ""
+                dhcp_hostname = str(getattr(dhcp, "hostname", "") or "") if dhcp else ""
                 metadata: dict[str, Any] = {
                     "open_ports": sorted(open_ports),
                     "netbios_name": netbios_name,
                     "dns_name": dns_name,
+                    "dhcp_hostname": dhcp_hostname,
+                    "sources": [],
                 }
+                if mac:
+                    metadata["sources"].append("arp")
+                if reachable:
+                    metadata["sources"].append("icmp")
+                if open_ports:
+                    metadata["sources"].append("tcp")
+                if dhcp:
+                    metadata["sources"].append("dhcp")
 
-                if self.profile in ("normal", "deep") and open_ports & {80, 443, 8080, 8443}:
+                # Keep silent ARP/DHCP neighbors even without ICMP/TCP answers.
+                if not reachable and not open_ports and not mac and not dhcp:
+                    return None
+
+                http_port = _pick_http_port(open_ports)
+                if self.profile in ("normal", "deep") and http_port:
                     progress.stage = "checking_ports"
-                    http_port = 443 if 443 in open_ports else 80 if 80 in open_ports else 8080
                     meta = await _http_metadata(
                         ip,
                         http_port,
@@ -415,21 +528,41 @@ class NetworkScanner:
                 mdns_name = ""
                 ssdp_type = ""
                 snmp_descr = ""
+                snmp_info: dict[str, Any] = {}
                 if self.profile == "deep":
                     progress.stage = "classifying_devices"
                     mdns_name = await _mdns_probe(ip, self.timeout_seconds)
                     ssdp_type = await _ssdp_placeholder(ip)
-                    snmp_descr = await _snmp_placeholder(ip)
+                    try:
+                        from ditaknet.discovery.snmp_probe import probe_snmp
+
+                        snmp_info = await probe_snmp(ip)
+                        snmp_descr = str(snmp_info.get("sysDescr") or snmp_info.get("sysName") or "")
+                        metadata["snmp"] = snmp_info
+                    except Exception:
+                        snmp_descr = await _snmp_placeholder(ip)
                     metadata["mdns_name"] = mdns_name
                     metadata["ssdp_type"] = ssdp_type
                     metadata["snmp_descr"] = snmp_descr
+                    if mdns_name:
+                        metadata["sources"].append("mdns")
+                    if snmp_descr:
+                        metadata["sources"].append("snmp")
 
                 onvif = await _onvif_hint(ip, open_ports)
                 metadata["onvif_hint"] = onvif
                 metadata["mac_address"] = mac
                 metadata["vendor"] = vendor
+                if not mac:
+                    metadata["mac_status"] = "not_discovered"
+                    if progress.container_limited:
+                        metadata["mac_status"] = "not_visible_from_current_network"
+                        metadata["diagnostics"] = [
+                            "Scanner is running inside Docker bridge network",
+                            "MAC discovery requires same Layer 2 network or router ARP table integration",
+                        ]
 
-                resolved_hostname = netbios_name or dns_name or mdns_name
+                resolved_hostname = netbios_name or dns_name or mdns_name or dhcp_hostname
                 classification = classify_device(
                     open_ports=open_ports,
                     vendor=vendor,
@@ -437,13 +570,15 @@ class NetworkScanner:
                     http_server=str(metadata.get("http_server") or ""),
                     http_title=str(metadata.get("http_title") or ""),
                     hostname=resolved_hostname,
-                    mdns_name=resolved_hostname,
+                    mdns_name=mdns_name or resolved_hostname,
                     ssdp_type=ssdp_type,
                     snmp_descr=snmp_descr,
                     onvif_hint=onvif,
                     is_gateway=ip == progress.gateway_ip,
+                    dhcp_hostname=dhcp_hostname,
                 )
                 metadata["evidence"] = classification.evidence
+                metadata["reasons"] = classification.reasons or classification.evidence
                 metadata["signals"] = classification.signals
 
                 services = []
@@ -453,6 +588,17 @@ class NetworkScanner:
                     services.append("http")
                 if 554 in open_ports:
                     services.append("rtsp")
+                if 8291 in open_ports:
+                    services.append("winbox")
+
+                if reachable:
+                    source = "ping_tcp"
+                elif open_ports:
+                    source = "tcp"
+                elif mac:
+                    source = "arp"
+                else:
+                    source = "dhcp"
 
                 host = DiscoveredHost(
                     ip_address=ip,
@@ -463,7 +609,7 @@ class NetworkScanner:
                     detected_services=services,
                     detected_type=classification.detected_type,
                     confidence=classification.confidence,
-                    discovery_source="ping_tcp" if reachable else "tcp",
+                    discovery_source=source,
                     raw_metadata=metadata,
                 )
                 return host

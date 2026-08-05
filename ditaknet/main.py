@@ -30,11 +30,13 @@ from ditaknet.api.deps import set_engines
 from ditaknet.api.discovery import router as discovery_router
 from ditaknet.api.branches import router as branches_router
 from ditaknet.api.hr import router as hr_router
+from ditaknet.api.app_checkin import router as app_checkin_router
 from ditaknet.api.employee_presence import router as employee_presence_router
 from ditaknet.api.license import router as license_router
 from ditaknet.api.profiles import router as profiles_router
 from ditaknet.api.backups_ops import router as backups_ops_router
 from ditaknet.api.device_detail import router as device_detail_router
+from ditaknet.api.device_integration import router as device_integration_router
 from ditaknet.api.notifications import router as notifications_router
 from ditaknet.api.navigation import router as navigation_router
 from ditaknet.api.devices_ops import router as devices_ops_router
@@ -63,6 +65,7 @@ from ditaknet.notifications.console import ConsoleNotifier
 from ditaknet.notifications.telegram import TelegramNotifier
 from ditaknet.plugins.manager import PluginManager
 from ditaknet.resilience import (
+    get_request_id,
     install_asyncio_exception_handler,
     install_fastapi_exception_handlers,
     install_request_id_middleware,
@@ -78,6 +81,7 @@ from ditaknet.web.routes import router as web_router
 from ditaknet.web.device_routes import router as device_web_router
 from ditaknet.web.hr_routes import router as hr_web_router
 from ditaknet.web.employee_presence_routes import router as employee_presence_web_router
+from ditaknet.web.employee_app_routes import router as employee_app_web_router
 from ditaknet.web.setup_routes import router as setup_web_router
 from ditaknet.web.operations_routes import router as operations_web_router
 from ditaknet.web.about_routes import router as about_web_router
@@ -85,6 +89,7 @@ from ditaknet.web.legal_routes import router as legal_web_router
 from ditaknet.web.system_activity_routes import router as system_activity_web_router
 from ditaknet.web.updates_routes import router as updates_web_router
 from ditaknet.web.appearance_routes import router as appearance_web_router
+from ditaknet.web.device_integration_routes import router as device_integration_web_router
 from ditaknet.web.system_logs_routes import router as system_logs_web_router
 from ditaknet.web.user_routes import router as user_web_router
 from ditaknet.web.license_routes import router as license_web_router
@@ -200,6 +205,23 @@ async def lifespan(app: FastAPI):
             _startup_auto_import(), name="discovery_startup_auto_import"
         )
 
+        async def _cancel_bad_discovery_scans() -> None:
+            try:
+                from ditaknet.discovery.scheduler import discovery_scheduler
+
+                cancelled = await discovery_scheduler.cancel_container_network_scans()
+                if cancelled:
+                    logger.warning(
+                        "Cancelled {} discovery scan(s) that targeted Docker/container networks",
+                        cancelled,
+                    )
+            except Exception as exc:
+                logger.warning("Container-network scan cleanup skipped: {}", exc)
+
+        create_background_task(
+            _cancel_bad_discovery_scans(), name="discovery_cancel_container_scans"
+        )
+
         try:
             from ditaknet.core.updates import start_update_checker
 
@@ -207,20 +229,47 @@ async def lifespan(app: FastAPI):
         except Exception as exc:
             logger.warning("Update checker startup skipped: {}", exc)
 
+        try:
+            from ditaknet.device_integration import ensure_builtin_adapters
+            from ditaknet.device_integration.service import device_integration_service
+
+            ensure_builtin_adapters()
+            await device_integration_service.start()
+        except Exception as exc:
+            logger.warning("Device Integration Server startup skipped: {}", exc)
+
         logger.info("{} ready", settings.app_name)
         try:
             yield
         finally:
             logger.info("Shutting down…")
             try:
+                from ditaknet.device_integration.service import device_integration_service
+
+                await device_integration_service.stop()
+            except Exception as exc:
+                logger.warning("Device Integration Server shutdown failed: {}", exc)
+            try:
                 from ditaknet.core.updates import stop_update_checker
 
                 await stop_update_checker()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Update checker shutdown failed: {}", exc)
+            try:
+                from ditaknet.discovery.scheduler import discovery_scheduler
+
+                await discovery_scheduler.shutdown()
+            except Exception as exc:
+                logger.warning("Discovery shutdown failed: {}", exc)
             if settings.scheduler_enabled:
-                await scheduler.stop()
-            await plugin_manager.unload_all()
+                try:
+                    await scheduler.stop()
+                except Exception as exc:
+                    logger.warning("Scheduler shutdown failed: {}", exc)
+            try:
+                await plugin_manager.unload_all()
+            except Exception as exc:
+                logger.warning("Plugin shutdown failed: {}", exc)
             logger.info("Shutdown complete")
 
 
@@ -277,6 +326,7 @@ app.include_router(v1_router)
 app.include_router(discovery_router, prefix="/api")
 app.include_router(employee_presence_router, prefix="/api")
 app.include_router(hr_router, prefix="/api")
+app.include_router(app_checkin_router, prefix="/api")
 app.include_router(branches_router, prefix="/api")
 app.include_router(profiles_router, prefix="/api")
 app.include_router(backups_ops_router, prefix="/api")
@@ -284,6 +334,7 @@ app.include_router(license_router, prefix="/api")
 app.include_router(notifications_router, prefix="/api")
 app.include_router(navigation_router, prefix="/api")
 app.include_router(device_detail_router, prefix="/api")
+app.include_router(device_integration_router, prefix="/api")
 app.include_router(devices_ops_router, prefix="/api")
 app.include_router(assistant_router, prefix="/api")
 app.include_router(topology_router, prefix="/api")
@@ -299,7 +350,6 @@ app.include_router(system_health_legacy_router, prefix="/api")
 app.include_router(system_router, prefix="/api")
 
 static_dir = os.path.join(os.path.dirname(__file__), "static")
-os.makedirs(static_dir, exist_ok=True)
 app.mount("/static", StaticFiles(directory=static_dir), name="static")
 app.include_router(web_router)
 app.include_router(device_web_router)
@@ -308,6 +358,7 @@ app.include_router(domain_web_router)
 app.include_router(discovery_web_router)
 app.include_router(employee_presence_web_router)
 app.include_router(hr_web_router)
+app.include_router(employee_app_web_router)
 app.include_router(setup_web_router)
 app.include_router(operations_web_router)
 app.include_router(about_web_router)
@@ -316,6 +367,7 @@ app.include_router(system_activity_web_router)
 app.include_router(system_logs_web_router)
 app.include_router(updates_web_router)
 app.include_router(appearance_web_router)
+app.include_router(device_integration_web_router)
 app.include_router(user_web_router)
 
 
@@ -335,6 +387,8 @@ _SETUP_EXEMPT = (
     "/api/system/about",
     "/login",
     "/logout",
+    "/app/check-in",
+    "/api/app/check-in",
 )
 
 
@@ -356,6 +410,13 @@ async def setup_gate_middleware(request, call_next):
             return RedirectResponse(url="/setup", status_code=303)
     except Exception as exc:
         logger.warning("Setup gate check failed for {}: {}", path, exc)
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": "Service temporarily unavailable",
+                "request_id": get_request_id(request),
+            },
+        )
     return await call_next(request)
 
 

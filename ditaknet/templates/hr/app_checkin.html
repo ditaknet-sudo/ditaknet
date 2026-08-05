@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="{{ lang|default('en') }}" data-theme="light" data-bs-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ t('hr.app.title') if t is defined else 'Work check-in' }}</title>
+  <link rel="icon" type="image/png" href="/static/img/favicon.png">
+  {% set asset_v = static_asset_build if static_asset_build is defined else (app_version if app_version is defined else '1') %}
+  <link href="/static/vendor/bootstrap/bootstrap.min.css?v={{ asset_v }}" rel="stylesheet">
+  <link href="/static/vendor/bootstrap-icons/bootstrap-icons.min.css?v={{ asset_v }}" rel="stylesheet">
+  <style>
+    body { min-height: 100vh; background: linear-gradient(160deg, #0f172a 0%, #1e293b 55%, #0ea5e9 140%); }
+    .app-shell { max-width: 420px; margin: 0 auto; padding: 1.5rem 1rem 2rem; }
+    .app-card { border: 0; border-radius: 1rem; box-shadow: 0 18px 40px rgba(0,0,0,.25); }
+    .action-btn { min-height: 3.5rem; font-size: 1.1rem; }
+    .busy .action-btn { pointer-events: none; opacity: .7; }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <div class="text-center text-white mb-4">
+      <img src="/static/img/logo.png" alt="" width="56" height="56" class="mb-2">
+      <h1 class="h4 mb-1">{{ t('hr.app.title') if t is defined else 'Work check-in' }}</h1>
+      <p class="small opacity-75 mb-0">{{ t('hr.app.subtitle') if t is defined else 'Mark when you start or finish work' }}</p>
+    </div>
+
+    {% if error == 'invalid' or not token %}
+      <div class="alert alert-danger">{{ t('hr.app.invalid_link') if t is defined else 'This check-in link is invalid or expired.' }}</div>
+    {% else %}
+      <div class="card app-card" id="checkin-card" data-token="{{ token|e }}">
+        <div class="card-body p-4">
+          <div class="mb-3">
+            <div class="fw-semibold fs-5" id="employee-name">…</div>
+            <div class="text-muted small" id="employee-dept">—</div>
+          </div>
+          <p class="mb-1"><strong>{{ t('hr.app.current_status') if t is defined else 'Current status' }}:</strong> <span id="current-status">…</span></p>
+          <p class="small text-muted mb-3" id="last-event">—</p>
+          <div id="alert-box" class="alert d-none py-2"></div>
+          <div class="vstack gap-2">
+            <button class="btn btn-success action-btn" type="button" id="btn-in">
+              <i class="bi bi-box-arrow-in-right me-1"></i>{{ t('hr.app.check_in') if t is defined else 'Մուտք / Check in' }}
+            </button>
+            <button class="btn btn-outline-dark action-btn" type="button" id="btn-out">
+              <i class="bi bi-box-arrow-right me-1"></i>{{ t('hr.app.check_out') if t is defined else 'Ելք / Check out' }}
+            </button>
+          </div>
+          <p class="small text-muted mt-3 mb-0" id="progress-text"></p>
+        </div>
+      </div>
+    {% endif %}
+  </div>
+
+  {% if token and error != 'invalid' %}
+  <script>
+  (function () {
+    var token = document.getElementById("checkin-card").getAttribute("data-token");
+    var alertBox = document.getElementById("alert-box");
+    var progress = document.getElementById("progress-text");
+    var card = document.getElementById("checkin-card");
+
+    function showAlert(kind, text) {
+      alertBox.className = "alert alert-" + kind + " py-2";
+      alertBox.textContent = text;
+      alertBox.classList.remove("d-none");
+    }
+
+    function setBusy(busy) {
+      card.classList.toggle("busy", !!busy);
+      progress.textContent = busy ? "Sending…" : "";
+    }
+
+    function collectBrowserMeta() {
+      var meta = {
+        geolocation_permission: "unknown",
+        screen: { w: window.screen && screen.width, h: window.screen && screen.height },
+        touch: !!(navigator.maxTouchPoints || 0)
+      };
+      var payload = {
+        event_time_client: new Date().toISOString(),
+        device_platform: navigator.platform || "",
+        browser_language: navigator.language || "",
+        timezone: (Intl.DateTimeFormat().resolvedOptions().timeZone) || "",
+        network_type: (navigator.connection && navigator.connection.effectiveType) || "",
+        online_status: navigator.onLine,
+        metadata: meta
+      };
+      if (navigator.getBattery) {
+        return navigator.getBattery().then(function (b) {
+          payload.battery_level = Math.round((b.level || 0) * 1000) / 10;
+          return payload;
+        }).catch(function () { return payload; });
+      }
+      return Promise.resolve(payload);
+    }
+
+    function withGeolocation(payload) {
+      if (!navigator.geolocation) {
+        payload.metadata.geolocation_permission = "unsupported";
+        return Promise.resolve(payload);
+      }
+      return new Promise(function (resolve) {
+        navigator.geolocation.getCurrentPosition(
+          function (pos) {
+            payload.latitude = pos.coords.latitude;
+            payload.longitude = pos.coords.longitude;
+            payload.location_accuracy = pos.coords.accuracy;
+            payload.metadata.geolocation_permission = "granted";
+            resolve(payload);
+          },
+          function () {
+            payload.metadata.geolocation_permission = "denied";
+            resolve(payload);
+          },
+          { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
+        );
+      });
+    }
+
+    function refresh() {
+      return fetch("/api/app/check-in/" + encodeURIComponent(token), { credentials: "same-origin" })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); })
+        .then(function (res) {
+          if (!res.ok) {
+            showAlert("danger", (res.body && res.body.detail && res.body.detail.message) || "Invalid link");
+            return;
+          }
+          var body = res.body;
+          document.getElementById("employee-name").textContent = body.employee.full_name || "Employee";
+          document.getElementById("employee-dept").textContent = body.employee.department_name || "—";
+          document.getElementById("current-status").textContent = body.current_status === "in" ? "At work" : "Checked out";
+          document.getElementById("last-event").textContent = body.last_event
+            ? ("Last: " + body.last_event.event_type + " @ " + body.last_event.event_time_server)
+            : "No previous events";
+        })
+        .catch(function () { showAlert("danger", "Network error"); });
+    }
+
+    function sendEvent(eventType) {
+      setBusy(true);
+      collectBrowserMeta()
+        .then(withGeolocation)
+        .then(function (payload) {
+          payload.event_type = eventType;
+          return fetch("/api/app/check-in/" + encodeURIComponent(token) + "/event", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json", "Accept": "application/json" },
+            body: JSON.stringify(payload)
+          });
+        })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+        .then(function (res) {
+          setBusy(false);
+          if (!res.ok) {
+            showAlert("danger", (res.body && res.body.detail && res.body.detail.message) || "Request failed");
+            return;
+          }
+          if (res.body.duplicate) {
+            showAlert("secondary", "Already recorded recently.");
+          } else {
+            showAlert("success", eventType === "check_in" ? "Checked in." : "Checked out.");
+          }
+          return refresh();
+        })
+        .catch(function () {
+          setBusy(false);
+          showAlert("danger", "Network error");
+        });
+    }
+
+    document.getElementById("btn-in").addEventListener("click", function () { sendEvent("check_in"); });
+    document.getElementById("btn-out").addEventListener("click", function () { sendEvent("check_out"); });
+    refresh();
+  })();
+  </script>
+  {% endif %}
+</body>
+</html>

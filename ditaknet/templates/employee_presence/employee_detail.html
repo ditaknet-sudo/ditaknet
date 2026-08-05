@@ -5,27 +5,122 @@
 <p class="text-muted mb-0">{{ employee.department or 'No department' }}{% if employee.position %} / {{ employee.position }}{% endif %}</p>
 {% endblock %}
 {% block actions %}
-<a class="btn btn-outline-secondary btn-sm" href="/employees">Employees</a>
-<a class="btn btn-primary btn-sm" href="/employees/{{ employee.id }}/devices">Add device</a>
+<a class="btn btn-outline-secondary btn-sm" href="/employees">{{ t('employees') if t is defined else 'Employees' }}</a>
+<a class="btn btn-primary btn-sm" href="/employees/{{ employee.id }}/devices">{{ t('hr.employees.add_device') if t is defined else 'Add device' }}</a>
 {% endblock %}
 {% block content %}
+{% if message == 'token' %}
+<div class="alert alert-success">{{ t('hr.employees.app_link_ready') if t is defined else 'App check-in link updated. Copy it now — the raw token is shown only once.' }}</div>
+{% elif message == 'revoke' %}
+<div class="alert alert-warning">{{ t('hr.employees.link_revoked') if t is defined else 'App link revoked.' }}</div>
+{% elif message == 'disable' %}
+<div class="alert alert-secondary">{{ t('hr.employees.link_disabled') if t is defined else 'App link disabled.' }}</div>
+{% elif message == 'enable' %}
+<div class="alert alert-success">{{ t('hr.employees.link_enabled') if t is defined else 'App link enabled.' }}</div>
+{% elif message == 'error' %}
+<div class="alert alert-danger">{{ t('hr.employees.link_error') if t is defined else 'Remote link action failed.' }}</div>
+{% endif %}
 <div class="row g-4">
   <div class="col-lg-4">
     <div class="card shadow-sm border-0 mb-4">
-      <div class="card-header bg-transparent fw-bold">Profile</div>
+      <div class="card-header bg-transparent fw-bold">{{ t('hr.employees.profile') if t is defined else 'Profile' }}</div>
       <div class="card-body">
         <dl class="row small mb-0">
-          <dt class="col-5">Email</dt><dd class="col-7">{{ employee.email or '-' }}</dd>
-          <dt class="col-5">Phone</dt><dd class="col-7">{{ employee.phone or '-' }}</dd>
-          <dt class="col-5">Code</dt><dd class="col-7">{{ employee.employee_code or '-' }}</dd>
-          <dt class="col-5">Status</dt><dd class="col-7">{{ employee.status }}</dd>
-          <dt class="col-5">Privacy notice</dt><dd class="col-7">{{ 'accepted' if employee.privacy_notice_accepted else 'pending' }}</dd>
+          <dt class="col-5">{{ t('hr.employees.email') if t is defined else 'Email' }}</dt><dd class="col-7">{{ employee.email or '-' }}</dd>
+          <dt class="col-5">{{ t('hr.employees.phone') if t is defined else 'Phone' }}</dt><dd class="col-7">{{ employee.phone or '-' }}</dd>
+          <dt class="col-5">{{ t('hr.employees.code') if t is defined else 'Code' }}</dt><dd class="col-7">{{ employee.employee_code or '-' }}</dd>
+          <dt class="col-5">{{ t('common.status') if t is defined else 'Status' }}</dt><dd class="col-7">{{ employee.status }}</dd>
+          <dt class="col-5">{{ t('hr.employees.work_mode') if t is defined else 'Work mode' }}</dt>
+          <dd class="col-7">
+            {% if work_mode == 'remote' %}
+              <span class="badge text-bg-info">{{ t('hr.employees.work_mode.remote') if t is defined else 'Remote' }}</span>
+            {% else %}
+              <span class="badge text-bg-secondary">{{ t('hr.employees.work_mode.onsite') if t is defined else 'On-site' }}</span>
+            {% endif %}
+          </dd>
         </dl>
       </div>
     </div>
 
+    <div class="card shadow-sm border-0 mb-4">
+      <div class="card-header bg-transparent fw-bold">{{ t('hr.employees.work_mode') if t is defined else 'Work mode' }}</div>
+      <div class="card-body">
+        <form method="post" action="/employees/{{ employee.id }}/work-mode" class="vstack gap-2">
+          <select name="work_mode" class="form-select">
+            <option value="onsite" {% if work_mode != 'remote' %}selected{% endif %}>{{ t('hr.employees.work_mode.onsite') if t is defined else 'On-site' }}</option>
+            <option value="remote" {% if work_mode == 'remote' %}selected{% endif %}>{{ t('hr.employees.work_mode.remote') if t is defined else 'Remote' }}</option>
+          </select>
+          <button class="btn btn-outline-primary" type="submit">{{ t('common.save') if t is defined else 'Save' }}</button>
+        </form>
+      </div>
+    </div>
+
+    {% if work_mode == 'remote' %}
+    {% set link = remote_summary.link if remote_summary and remote_summary.link else None %}
+    <div class="card shadow-sm border-0 mb-4 border-info">
+      <div class="card-header bg-transparent fw-bold">{{ t('hr.employees.app_checkin') if t is defined else 'Հեռակա / App check-in' }}</div>
+      <div class="card-body vstack gap-2">
+        <a class="btn btn-sm btn-outline-primary" href="/employees/{{ employee.id }}/devices">{{ t('hr.employees.add_device') if t is defined else 'Add device' }}</a>
+        {% if devices %}
+          <p class="small text-muted mb-0">{{ t('hr.employees.device_preferred') if t is defined else 'A linked device is preferred. App link remains available as fallback.' }}</p>
+        {% else %}
+          <div class="alert alert-warning py-2 mb-0">{{ t('hr.employees.no_device_app') if t is defined else 'No device linked. Generate an App link for phone check-in.' }}</div>
+        {% endif %}
+
+        <dl class="row small mb-0">
+          <dt class="col-5">{{ t('hr.employees.link_status') if t is defined else 'Link status' }}</dt>
+          <dd class="col-7"><span class="badge text-bg-{{ 'success' if link and link.status == 'active' else 'secondary' }}">{{ link.status if link else 'missing' }}</span></dd>
+          <dt class="col-5">{{ t('hr.employees.device_name') if t is defined else 'Device name' }}</dt>
+          <dd class="col-7">{{ link.device_name if link else '—' }}</dd>
+          <dt class="col-5">{{ t('hr.employees.created_at') if t is defined else 'Created' }}</dt>
+          <dd class="col-7">{{ link.created_at if link else '—' }}</dd>
+          <dt class="col-5">{{ t('hr.employees.last_used') if t is defined else 'Last used' }}</dt>
+          <dd class="col-7">{{ link.last_used_at if link and link.last_used_at else '—' }}</dd>
+          <dt class="col-5">{{ t('hr.employees.last_ip') if t is defined else 'Last IP' }}</dt>
+          <dd class="col-7">{{ link.last_ip if link and link.last_ip else '—' }}</dd>
+          <dt class="col-5">{{ t('hr.employees.last_check_in') if t is defined else 'Last check-in' }}</dt>
+          <dd class="col-7">{{ remote_summary.last_check_in.event_time_server if remote_summary and remote_summary.last_check_in else '—' }}</dd>
+          <dt class="col-5">{{ t('hr.employees.last_check_out') if t is defined else 'Last check-out' }}</dt>
+          <dd class="col-7">{{ remote_summary.last_check_out.event_time_server if remote_summary and remote_summary.last_check_out else '—' }}</dd>
+        </dl>
+
+        {% if app_checkin_url %}
+          <label class="form-label small mb-0">{{ t('hr.employees.app_link') if t is defined else 'Employee App link (copy now)' }}</label>
+          <input class="form-control form-control-sm" id="app-checkin-url" value="{{ app_checkin_url }}" readonly onclick="this.select()">
+          <button type="button" class="btn btn-sm btn-outline-secondary" onclick="navigator.clipboard.writeText(document.getElementById('app-checkin-url').value)">{{ t('hr.employees.copy_link') if t is defined else 'Copy link' }}</button>
+        {% elif link and link.status == 'active' %}
+          <p class="small text-muted mb-0">{{ t('hr.employees.token_hidden') if t is defined else 'Raw token is hidden. Rotate to reveal a new link.' }}</p>
+        {% endif %}
+
+        <div class="d-flex flex-wrap gap-2">
+          {% if not link or link.status in ['missing', 'revoked'] %}
+          <form method="post" action="/employees/{{ employee.id }}/remote-link/generate">
+            <button class="btn btn-sm btn-primary" type="submit">{{ t('hr.employees.generate_link') if t is defined else 'Generate App link' }}</button>
+          </form>
+          {% else %}
+          <form method="post" action="/employees/{{ employee.id }}/remote-link/rotate" onsubmit="return confirm('Rotate App link? The old link will stop working immediately.');">
+            <button class="btn btn-sm btn-outline-primary" type="submit">{{ t('hr.employees.rotate_link') if t is defined else 'Rotate App link' }}</button>
+          </form>
+          {% if link.enabled %}
+          <form method="post" action="/employees/{{ employee.id }}/remote-link/disable" onsubmit="return confirm('Disable this App link?');">
+            <button class="btn btn-sm btn-outline-secondary" type="submit">{{ t('hr.employees.disable_link') if t is defined else 'Disable' }}</button>
+          </form>
+          {% else %}
+          <form method="post" action="/employees/{{ employee.id }}/remote-link/enable">
+            <button class="btn btn-sm btn-outline-success" type="submit">{{ t('hr.employees.enable_link') if t is defined else 'Enable' }}</button>
+          </form>
+          {% endif %}
+          <form method="post" action="/employees/{{ employee.id }}/remote-link/revoke" onsubmit="return confirm('Revoke permanently? This cannot be undone for the current token.');">
+            <button class="btn btn-sm btn-outline-danger" type="submit">{{ t('hr.employees.revoke_link') if t is defined else 'Revoke' }}</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
     <div class="card shadow-sm border-0">
-      <div class="card-header bg-transparent fw-bold">Manual status</div>
+      <div class="card-header bg-transparent fw-bold">{{ t('hr.employees.manual_status') if t is defined else 'Manual status' }}</div>
       <div class="card-body">
         <form method="post" action="/employees/{{ employee.id }}/manual-status" class="vstack gap-2">
           <select name="status" class="form-select">
@@ -35,7 +130,7 @@
             <option value="unknown">Unknown</option>
           </select>
           <textarea name="notes" class="form-control" rows="2" placeholder="Reason"></textarea>
-          <button class="btn btn-outline-primary" type="submit">Set temporary status</button>
+          <button class="btn btn-outline-primary" type="submit">{{ t('hr.employees.set_status') if t is defined else 'Set temporary status' }}</button>
         </form>
       </div>
     </div>
@@ -43,25 +138,40 @@
 
   <div class="col-lg-8">
     <div class="card shadow-sm border-0 mb-4">
-      <div class="card-header bg-transparent fw-bold">Current presence</div>
+      <div class="card-header bg-transparent fw-bold">{{ t('hr.employees.current_presence') if t is defined else 'Current presence' }}</div>
       <div class="card-body">
         {% if presence %}
           <div class="d-flex flex-wrap gap-2 mb-3">
             {{ status_badge(presence.status) }}
             <span class="badge bg-secondary">{{ presence.connection_type }}</span>
-            <span class="badge bg-{{ 'success' if presence.confidence == 'high' else 'warning' if presence.confidence == 'medium' else 'secondary' }}">{{ presence.confidence }} confidence</span>
           </div>
           <p class="mb-1"><strong>Last seen:</strong> {{ presence.last_seen_at|datetime }}</p>
-          <p class="mb-1"><strong>IP:</strong> {{ presence.current_ip or '-' }}</p>
           <p class="mb-0 text-muted">{{ presence.notes or '' }}</p>
         {% else %}
-          <p class="text-muted mb-0">No presence state yet.</p>
+          <p class="text-muted mb-0">{{ t('hr.employees.no_presence') if t is defined else 'No presence state yet.' }}</p>
         {% endif %}
       </div>
     </div>
 
+    {% if work_mode == 'remote' and remote_summary %}
     <div class="card shadow-sm border-0 mb-4">
-      <div class="card-header bg-transparent fw-bold">Linked devices</div>
+      <div class="card-header bg-transparent fw-bold">{{ t('hr.employees.event_history') if t is defined else 'App event history' }}</div>
+      <ul class="list-group list-group-flush">
+      {% for event in remote_summary.events %}
+        <li class="list-group-item small">
+          {{ event.event_time_server }} · <strong>{{ event.event_type }}</strong>
+          {% if event.public_ip %} · IP {{ event.public_ip }}{% endif %}
+          {% if event.latitude is not none %} · loc {{ '%.4f'|format(event.latitude) }}, {{ '%.4f'|format(event.longitude) }}{% endif %}
+        </li>
+      {% else %}
+        <li class="list-group-item text-muted">{{ t('hr.employees.no_events') if t is defined else 'No events yet.' }}</li>
+      {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+
+    <div class="card shadow-sm border-0 mb-4">
+      <div class="card-header bg-transparent fw-bold">{{ t('hr.employees.linked_devices') if t is defined else 'Linked devices' }}</div>
       <div class="table-responsive">
         <table class="table table-sm align-middle mb-0">
           <thead class="table-light"><tr><th>Name</th><th>Type</th><th>MAC</th><th>Hostname</th><th>IP</th><th>Approved</th></tr></thead>
@@ -76,23 +186,20 @@
               <td>{{ 'yes' if device.is_approved else 'no' }}</td>
             </tr>
           {% else %}
-            <tr><td colspan="6" class="text-center text-muted py-3">No devices linked.</td></tr>
+            <tr><td colspan="6" class="text-center text-muted py-3">{{ t('hr.employees.no_devices') if t is defined else 'No devices linked.' }}</td></tr>
           {% endfor %}
           </tbody>
         </table>
       </div>
-      <div class="card-footer small text-muted">
-        IP-only matching can be inaccurate. For better accuracy, configure static DHCP reservation or register MAC address.
-      </div>
     </div>
 
     <div class="card shadow-sm border-0">
-      <div class="card-header bg-transparent fw-bold">Presence events</div>
+      <div class="card-header bg-transparent fw-bold">{{ t('hr.employees.presence_events') if t is defined else 'Presence events' }}</div>
       <ul class="list-group list-group-flush">
       {% for event in events %}
         <li class="list-group-item small">{{ event.event_time|datetime }}: {{ event.old_status or 'none' }} -> {{ event.new_status }} ({{ event.source }})</li>
       {% else %}
-        <li class="list-group-item text-muted">No events yet.</li>
+        <li class="list-group-item text-muted">{{ t('hr.employees.no_events') if t is defined else 'No events yet.' }}</li>
       {% endfor %}
       </ul>
     </div>

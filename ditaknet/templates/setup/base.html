@@ -26,13 +26,9 @@
         <div class="text-muted small mb-3">Step {{ step_num }} / {{ step_total }}</div>
         {% block setup_content %}{% endblock %}
         <div class="mt-4 pt-3 border-top small text-muted d-flex flex-wrap gap-3">
-          <a href="/about?tab=support">{{ t('setup.help.need_help') if t is defined else 'Need help?' }}</a>
-          <a href="/about?tab=support">{{ t('setup.help.contact_support') if t is defined else 'Contact support' }}</a>
-          {% if documentation_url is defined and documentation_url %}
-          <a href="{{ documentation_url }}" target="_blank" rel="noopener noreferrer">{{ t('setup.help.documentation') if t is defined else 'Documentation' }}</a>
-          {% else %}
-          <a href="/about?tab=support">{{ t('setup.help.documentation') if t is defined else 'Documentation' }}</a>
-          {% endif %}
+          <a href="#" data-bs-toggle="modal" data-bs-target="#supportModal">{{ t('setup.help.need_help') if t is defined else 'Need help?' }}</a>
+          <a href="#" data-bs-toggle="modal" data-bs-target="#supportModal">{{ t('setup.help.contact_support') if t is defined else 'Contact support' }}</a>
+          <a href="#" data-bs-toggle="modal" data-bs-target="#supportModal">{{ t('setup.help.documentation') if t is defined else 'Documentation' }}</a>
         </div>
       </div>
     </div>
@@ -51,5 +47,50 @@
     });
   })();
   </script>
+
+  <!-- Manufacturer support modal -->
+  <div class="modal fade" id="supportModal" tabindex="-1" aria-labelledby="supportModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="supportModalLabel">{{ t('about.tab.support') if t is defined else 'Support' }}</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ t('common.close') if t is defined else 'Close' }}"></button>
+        </div>
+        <div class="modal-body">
+          <p class="mb-3">{{ t('about.manufacturer_contact_help') if t is defined else 'Contact the DitakNet manufacturer for support, documentation, demo access, or product questions.' }}</p>
+          <ul class="list-unstyled mb-0">
+            {% if support_email %}
+            <li class="mb-2"><i class="bi bi-envelope me-2"></i><strong>{{ t('about.support_email') if t is defined else 'Support' }}:</strong> <a href="mailto:{{ support_email }}">{{ support_email }}</a></li>
+            {% endif %}
+            {% if info_email %}
+            <li class="mb-2"><i class="bi bi-envelope-open me-2"></i><strong>{{ t('about.info_email') if t is defined else 'Info' }}:</strong> <a href="mailto:{{ info_email }}">{{ info_email }}</a></li>
+            {% endif %}
+            {% if author_website %}
+            <li class="mb-2"><i class="bi bi-globe me-2"></i><strong>{{ t('website_url') if t is defined else 'Website' }}:</strong> <a href="{{ author_website }}" target="_blank" rel="noopener noreferrer">www.ditaknet.com</a></li>
+            {% endif %}
+            {% if documentation_url %}
+            <li class="mb-2"><i class="bi bi-book me-2"></i><strong>{{ t('about.documentation') if t is defined else 'Documentation' }}:</strong> <a href="{{ documentation_url }}" target="_blank" rel="noopener noreferrer">{{ t('about.open_docs_short') if t is defined else 'Open docs' }}</a></li>
+            {% endif %}
+            {% if support_url %}
+            <li class="mb-2"><i class="bi bi-life-preserver me-2"></i><strong>{{ t('about.support_center') if t is defined else 'Support center' }}:</strong> <a href="{{ support_url }}" target="_blank" rel="noopener noreferrer">{{ t('about.open_support') if t is defined else 'Open support' }}</a></li>
+            {% endif %}
+            {% if contact_url %}
+            <li class="mb-2"><i class="bi bi-send me-2"></i><strong>{{ t('about.contact_form') if t is defined else 'Contact form' }}:</strong> <a href="{{ contact_url }}" target="_blank" rel="noopener noreferrer">{{ t('about.contact_manufacturer') if t is defined else 'Contact manufacturer' }}</a></li>
+            {% endif %}
+            {% if community_url %}
+            <li class="mb-2"><i class="bi bi-chat-dots me-2"></i><strong>{{ t('about.info_chat') if t is defined else 'Info chat' }}:</strong> <a href="{{ community_url }}" target="_blank" rel="noopener noreferrer">{{ t('about.open_discussions') if t is defined else 'Discussions' }}</a></li>
+            {% endif %}
+            {% if demo_url %}
+            <li class="mb-2"><i class="bi bi-play-circle me-2"></i><strong>{{ t('about.demo_server') if t is defined else 'Demo server' }}:</strong> <a href="{{ demo_url }}" target="_blank" rel="noopener noreferrer">demo.ditaknet.com</a></li>
+            {% endif %}
+          </ul>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-primary" data-bs-dismiss="modal">{{ t('common.close') if t is defined else 'Close' }}</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script src="/static/vendor/bootstrap/bootstrap.bundle.min.js?v={{ asset_v }}"></script>
 </body>
 </html>

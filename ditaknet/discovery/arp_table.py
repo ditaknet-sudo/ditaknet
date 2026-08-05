@@ -1,8 +1,9 @@
-"""Merge ARP/MAC sources: kernel table, arp command, and optional host sync file."""
+"""Merge ARP/MAC sources and report Layer-2 visibility diagnostics."""
 
 from __future__ import annotations
 
 import json
+import os
 import platform
 import re
 import subprocess
@@ -12,6 +13,8 @@ from typing import Any
 from loguru import logger
 
 from ditaknet.config import settings
+from ditaknet.discovery.diagnostics import running_in_container
+from ditaknet.discovery.oui import format_mac
 
 
 def _parse_arp_lines(text: str) -> dict[str, str]:
@@ -25,8 +28,8 @@ def _parse_arp_lines(text: str) -> dict[str, str]:
         if not ip_m or not mac_m:
             continue
         ip = ip_m.group(1)
-        mac = mac_m.group(1).upper().replace("-", ":")
-        if mac in ("00:00:00:00:00:00", "FF:FF:FF:FF:FF:FF"):
+        mac = format_mac(mac_m.group(1))
+        if not mac or mac in ("00:00:00:00:00:00", "FF:FF:FF:FF:FF:FF"):
             continue
         mapping[ip] = mac
     return mapping
@@ -41,8 +44,10 @@ def _read_proc_arp() -> dict[str, str]:
     mapping: dict[str, str] = {}
     for line in arp_path.read_text(encoding="utf-8", errors="ignore").splitlines()[1:]:
         parts = line.split()
-        if len(parts) >= 4 and parts[3] != "00:00:00:00:00:00":
-            mapping[parts[0]] = parts[3].upper().replace("-", ":")
+        if len(parts) >= 4:
+            mac = format_mac(parts[3])
+            if mac and mac != "00:00:00:00:00:00":
+                mapping[parts[0]] = mac
     return mapping
 
 
@@ -70,16 +75,110 @@ def _read_host_sync_file() -> dict[str, str]:
             continue
         if isinstance(payload, dict):
             return {
-                str(ip).strip(): str(mac).upper().replace("-", ":")
+                str(ip).strip(): format_mac(str(mac))
                 for ip, mac in payload.items()
-                if ip and mac
+                if ip and format_mac(str(mac))
             }
     return {}
+
+
+def net_raw_available() -> bool:
+    """Best-effort check that raw sockets / NET_RAW may be usable."""
+    if platform.system().lower() != "linux":
+        return True
+    try:
+        import socket
+
+        sock = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_ICMP)
+        sock.close()
+        return True
+    except PermissionError:
+        return False
+    except OSError:
+        return False
+
+
+def container_network_mode_hint() -> str:
+    if not running_in_container():
+        return "host"
+    # Docker often exposes hostname == container id; network mode is not always readable.
+    if Path("/sys/class/net/eth0").exists() and not Path("/sys/class/net/host0").exists():
+        # Heuristic: default bridge has docker0 gateway-like routes; treat as bridge.
+        return os.environ.get("DITAKNET_NETWORK_MODE", "bridge")
+    return os.environ.get("DITAKNET_NETWORK_MODE", "unknown")
+
+
+def arp_capability_diagnostics(*, arp_count: int | None = None) -> list[dict[str, str]]:
+    """Human-readable diagnostics for MAC/ARP limitations."""
+    from ditaknet.discovery.diagnostics import diagnostic
+
+    items: list[dict[str, str]] = []
+    in_container = running_in_container()
+    mode = container_network_mode_hint()
+    raw_ok = net_raw_available()
+    count = arp_count if arp_count is not None else len(read_arp_table())
+
+    items.append(
+        diagnostic(
+            "container_network_mode",
+            f"Network mode: {mode}",
+            "Container network mode affects Layer-2 ARP visibility.",
+            severity="info",
+        )
+    )
+    items.append(
+        diagnostic(
+            "net_raw_capability",
+            "NET_RAW available" if raw_ok else "NET_RAW not available",
+            "ICMP/raw probing may require NET_RAW capability in Docker.",
+            severity="info" if raw_ok else "warning",
+        )
+    )
+    if in_container and mode == "bridge":
+        items.append(
+            diagnostic(
+                "docker_bridge_mac_limit",
+                "MAC discovery limited by Docker bridge mode",
+                "Bridge networking is not on the LAN Layer-2 segment. Prefer host networking, macvlan, "
+                "or import router ARP/DHCP tables. Host sync file data/host_arp.json can also help on Windows.",
+                severity="warning",
+            )
+        )
+        items.append(
+            diagnostic(
+                "recommend_host_network",
+                "Host network / macvlan recommended for ARP",
+                "Use docker-compose.host-network.yml on Linux/TrueNAS, or sync host ARP into /app/data/host_arp.json.",
+                severity="info",
+            )
+        )
+    if count == 0:
+        items.append(
+            diagnostic(
+                "arp_table_empty",
+                "Local ARP table has no LAN MAC mappings",
+                "No IP→MAC pairs were found from /proc/net/arp, arp -a, or host_arp.json.",
+                severity="warning",
+            )
+        )
+    else:
+        items.append(
+            diagnostic(
+                "arp_table_entries",
+                f"ARP table entries available: {count}",
+                "MAC addresses will be attached only when an IP appears in ARP/DHCP/router sources.",
+                severity="info",
+            )
+        )
+    return items
 
 
 def read_arp_table() -> dict[str, str]:
     """Best-effort merged ARP table for the monitored LAN."""
     merged: dict[str, str] = {}
     for source in (_read_proc_arp(), _read_arp_command(), _read_host_sync_file()):
-        merged.update(source)
+        for ip, mac in source.items():
+            formatted = format_mac(mac)
+            if formatted:
+                merged[ip] = formatted
     return merged

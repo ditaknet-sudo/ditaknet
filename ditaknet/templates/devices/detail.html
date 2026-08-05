@@ -121,6 +121,59 @@
     </div>
   </div>
 
+  {% if discovery %}
+  <div class="card border-0 shadow-sm mb-4">
+    <div class="card-header bg-transparent"><strong>Discovery identity</strong></div>
+    <div class="card-body">
+      <div class="row g-3">
+        <div class="col-md-4">
+          <div class="small text-muted">MAC address</div>
+          <div class="font-monospace">{% if discovery.mac %}{{ discovery.mac }}{% else %}—{% endif %}</div>
+          {% if discovery.mac_status %}<div class="small text-muted">{{ discovery.mac_status }}</div>{% endif %}
+        </div>
+        <div class="col-md-4">
+          <div class="small text-muted">Vendor</div>
+          <div>{{ discovery.vendor or '—' }}</div>
+        </div>
+        <div class="col-md-4">
+          <div class="small text-muted">Hostname</div>
+          <div>{{ discovery.hostname or host.hostname or '—' }}</div>
+        </div>
+        <div class="col-md-4">
+          <div class="small text-muted">Device type / confidence</div>
+          <div>{{ discovery.device_type or host.host_type }} · {{ discovery.confidence or 0 }}%</div>
+        </div>
+        <div class="col-md-8">
+          <div class="small text-muted">Discovery sources</div>
+          <div>{{ discovery.sources|join(', ') if discovery.sources else '—' }}</div>
+        </div>
+        <div class="col-md-6">
+          <div class="small text-muted">Classification reasons</div>
+          <ul class="small mb-0 ps-3">
+            {% for reason in discovery.reasons or [] %}<li>{{ reason }}</li>{% else %}<li class="text-muted">—</li>{% endfor %}
+          </ul>
+        </div>
+        <div class="col-md-6">
+          <div class="small text-muted">Open ports</div>
+          <div class="font-monospace small">{{ discovery.open_ports|join(', ') if discovery.open_ports else '—' }}</div>
+          {% if discovery.hostname_sources %}
+          <div class="small text-muted mt-2">Hostname sources</div>
+          <div class="small">{{ discovery.hostname_sources|join(', ') }}</div>
+          {% endif %}
+          {% if discovery.snmp %}
+          <div class="small text-muted mt-2">SNMP</div>
+          <div class="small">{{ discovery.snmp.message or discovery.snmp.sysName or '—' }}</div>
+          {% endif %}
+          {% if discovery.diagnostics %}
+          <div class="small text-muted mt-2">Diagnostics</div>
+          <ul class="small mb-0 ps-3">{% for item in discovery.diagnostics %}<li>{{ item }}</li>{% endfor %}</ul>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
   <div class="row g-4 mb-4">
     <div class="col-lg-6">
       <div class="card border-0 shadow-sm h-100">

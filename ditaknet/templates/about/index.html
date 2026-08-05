@@ -98,15 +98,28 @@
         <dd class="col-sm-7">{% if info.author_website %}<a href="{{ info.author_website }}" target="_blank" rel="noopener noreferrer">{{ info.author_website }}</a>{% else %}{{ t('not_configured') }}{% endif %}</dd>
         <dt class="col-sm-5">{{ t('about.support_email') }}</dt>
         <dd class="col-sm-7">{% if info.support_email %}<a href="mailto:{{ info.support_email }}">{{ info.support_email }}</a>{% else %}{{ t('not_configured') }}{% endif %}</dd>
+        <dt class="col-sm-5">{{ t('about.info_email') }}</dt>
+        <dd class="col-sm-7">{% if info.info_email %}<a href="mailto:{{ info.info_email }}">{{ info.info_email }}</a>{% else %}{{ t('not_configured') }}{% endif %}</dd>
         <dt class="col-sm-5">{{ t('about.support_phone') }}</dt>
         <dd class="col-sm-7">{% if info.support_phone %}<a href="tel:{{ info.support_phone }}">{{ info.support_phone }}</a>{% else %}{{ t('not_configured') }}{% endif %}</dd>
         <dt class="col-sm-5">{{ t('about.support_telegram') }}</dt>
         <dd class="col-sm-7">{% if info.support_telegram %}<a href="{{ info.support_telegram if info.support_telegram.startswith('http') else 'https://t.me/' + info.support_telegram.lstrip('@') }}" target="_blank" rel="noopener noreferrer">{{ info.support_telegram }}</a>{% else %}{{ t('not_configured') }}{% endif %}</dd>
         <dt class="col-sm-5">{{ t('documentation_url') }}</dt>
         <dd class="col-sm-7">{% if info.documentation_url %}<a href="{{ info.documentation_url }}" target="_blank" rel="noopener noreferrer">{{ info.documentation_url }}</a>{% else %}{{ t('not_configured') }}{% endif %}</dd>
+        <dt class="col-sm-5">{{ t('about.support_center') }}</dt>
+        <dd class="col-sm-7">{% if info.support_url %}<a href="{{ info.support_url }}" target="_blank" rel="noopener noreferrer">{{ info.support_url }}</a>{% else %}{{ t('not_configured') }}{% endif %}</dd>
+        <dt class="col-sm-5">{{ t('about.contact_form') }}</dt>
+        <dd class="col-sm-7">{% if info.contact_url %}<a href="{{ info.contact_url }}" target="_blank" rel="noopener noreferrer">{{ info.contact_url }}</a>{% else %}{{ t('not_configured') }}{% endif %}</dd>
+        <dt class="col-sm-5">{{ t('about.info_chat') }}</dt>
+        <dd class="col-sm-7">{% if info.community_url %}<a href="{{ info.community_url }}" target="_blank" rel="noopener noreferrer">{{ info.community_url }}</a>{% else %}{{ t('not_configured') }}{% endif %}</dd>
+        <dt class="col-sm-5">{{ t('about.demo_server') }}</dt>
+        <dd class="col-sm-7">{% if info.demo_url %}<a href="{{ info.demo_url }}" target="_blank" rel="noopener noreferrer">{{ info.demo_url }}</a>{% else %}{{ t('not_configured') }}{% endif %}</dd>
       </dl>
       <div class="d-flex flex-wrap gap-2">
-        {% if info.support_url %}<a class="btn btn-primary btn-sm" href="{{ info.support_url }}" target="_blank" rel="noopener noreferrer">{{ t('about.contact_support') }}</a>{% endif %}
+        {% if info.support_url %}<a class="btn btn-primary btn-sm" href="{{ info.support_url }}" target="_blank" rel="noopener noreferrer">{{ t('about.support_center') }}</a>{% endif %}
+        {% if info.contact_url %}<a class="btn btn-outline-primary btn-sm" href="{{ info.contact_url }}" target="_blank" rel="noopener noreferrer">{{ t('about.contact_manufacturer') }}</a>{% endif %}
+        {% if info.community_url %}<a class="btn btn-outline-primary btn-sm" href="{{ info.community_url }}" target="_blank" rel="noopener noreferrer">{{ t('about.info_chat') }}</a>{% endif %}
+        {% if info.demo_url %}<a class="btn btn-outline-success btn-sm" href="{{ info.demo_url }}" target="_blank" rel="noopener noreferrer">{{ t('about.demo_server') }}</a>{% endif %}
         {% if logged_in %}<a class="btn btn-outline-success btn-sm" href="/license">{{ t('license.complimentary.badge') }}</a>{% endif %}
         {% if info.documentation_url %}<a class="btn btn-outline-secondary btn-sm" href="{{ info.documentation_url }}" target="_blank" rel="noopener noreferrer">{{ t('about.documentation') }}</a>{% endif %}
       </div>
@@ -118,6 +131,8 @@
       <div class="list-group">
         <a class="list-group-item list-group-item-action" href="/health">{{ t('about.system_health') }}</a>
         <a class="list-group-item list-group-item-action" href="/docs" target="_blank" rel="noopener noreferrer">{{ t('about.api_docs') }}</a>
+        {% if info.documentation_url %}<a class="list-group-item list-group-item-action" href="{{ info.documentation_url }}" target="_blank" rel="noopener noreferrer">{{ t('about.documentation') }}</a>{% endif %}
+        {% if info.demo_url %}<a class="list-group-item list-group-item-action" href="{{ info.demo_url }}" target="_blank" rel="noopener noreferrer">{{ t('about.demo_server') }}</a>{% endif %}
         <a class="list-group-item list-group-item-action" href="/about?tab=legal">{{ t('legal_documents') }}</a>
         {% if logged_in %}<a class="list-group-item list-group-item-action" href="/settings">{{ t('about.link.settings') }}</a>{% endif %}
       </div>

@@ -15,6 +15,7 @@ from ditaknet.core.setup_state import (
     get_setup_scan_id,
     get_setup_step,
     get_setup_subnet,
+    get_setup_vlan,
     save_admin_credentials,
     save_default_language,
     save_imported_count,
@@ -25,15 +26,19 @@ from ditaknet.core.setup_state import (
     set_setup_step,
 )
 from ditaknet.core.packages import use_cases_payload
+from ditaknet.core.system_about import localize_public_url
 from ditaknet.config import settings
 from ditaknet.discovery.scheduler import discovery_scheduler
 from ditaknet.discovery.subnet import (
+    detect_container_subnets,
     detect_local_subnets,
     is_cgnat_subnet,
     normalize_subnets,
+    reject_container_scan_targets,
+    suggest_setup_subnet,
 )
 from ditaknet.i18n import language_label, supported_languages, translate
-from ditaknet.security import AuthenticatedUser, hash_password, verify_web_csrf
+from ditaknet.security import AuthenticatedUser, hash_password, validate_password_strength, verify_web_csrf
 from ditaknet.web.routes import render_template
 
 router = APIRouter(include_in_schema=False, dependencies=[Depends(verify_web_csrf)])
@@ -67,14 +72,20 @@ def _ctx(request: Request, **extra):
         idx = 0
     base = {
         "lang": lang,
-        "t": lambda k, **kw: translate(k, lang, **kw),
+        "t": (lambda k, *a, **kw: (lambda _t: (a[0] if a and (_t == k or not _t) else _t))(translate(k, lang, **kw))),
         "languages": supported_languages(),
         "language_labels": LANGUAGE_LABELS,
         "step": step,
         "step_num": idx + 1,
         "step_total": len(STEPS),
-        "documentation_url": settings.app_documentation_url.strip(),
-        "support_url": settings.app_support_url.strip(),
+        "documentation_url": localize_public_url(settings.app_documentation_url, lang),
+        "support_url": localize_public_url(settings.app_support_url, lang),
+        "contact_url": localize_public_url(settings.app_contact_url, lang),
+        "community_url": localize_public_url(settings.app_community_url, lang),
+        "demo_url": settings.app_demo_url.strip(),
+        "support_email": settings.app_support_email.strip(),
+        "info_email": settings.app_info_email.strip(),
+        "author_website": settings.app_author_website.strip(),
     }
     base.update(extra)
     return base
@@ -163,7 +174,6 @@ async def setup_admin_get(request: Request):
 @router.post("/setup/admin")
 async def setup_admin_post(
     request: Request,
-    username: str = Form(...),
     password: str = Form(...),
     password_confirm: str = Form(...),
     system_name: str = Form("DitakNet"),
@@ -180,21 +190,36 @@ async def setup_admin_post(
             ),
             status_code=400,
         )
-    if len(password) < 8:
+    strength_errors = validate_password_strength(password)
+    if strength_errors:
         return render_template(
             request,
             "setup/admin.html",
             _ctx(
                 request,
                 step="admin",
-                error=translate("setup.error.password_short", lang),
+                error="; ".join(strength_errors),
             ),
             status_code=400,
         )
-    await save_admin_credentials(username.strip(), hash_password(password))
+    # First-run owner account is always "admin" (username field is read-only in UI).
+    created = await save_admin_credentials("admin", hash_password(password))
     await save_system_name(system_name.strip() or "DitakNet")
-    request.session["user"] = username.strip()
-    request.session["role"] = "admin"
+    request.session.clear()
+    request.session["user"] = {
+        "id": created.get("id"),
+        "username": created.get("username"),
+        "role": created.get("role") or "super_admin",
+        "is_active": True,
+        "is_superadmin": True,
+        "explicit_permissions": [],
+        "permissions": [],
+        "session_version": int(created.get("session_version") or 0),
+        "must_change_password": False,
+    }
+    request.session["role"] = "super_admin"
+    request.session["session_version"] = int(created.get("session_version") or 0)
+    request.session["is_superadmin"] = True
     await set_setup_step("subnet")
     return RedirectResponse(url="/setup/subnet", status_code=303)
 
@@ -213,14 +238,18 @@ async def setup_network_retired(request: Request):
 async def setup_subnet_get(request: Request):
     if redirect := await _guard_setup(request):
         return redirect
+    local_subnets = detect_local_subnets()
+    selected = await get_setup_subnet() or suggest_setup_subnet(local_subnets)
     return render_template(
         request,
         "setup/subnet.html",
         _ctx(
             request,
             step="subnet",
-            local_subnets=detect_local_subnets(),
-            selected_subnet=await get_setup_subnet(),
+            local_subnets=local_subnets,
+            container_subnets=detect_container_subnets(),
+            selected_subnet=selected,
+            selected_vlan=await get_setup_vlan(),
         ),
     )
 
@@ -230,9 +259,12 @@ async def setup_subnet_post(
     request: Request,
     action: str = Form("scan"),
     subnets: str = Form(""),
+    vlan_id: str = Form(""),
 ):
     lang = request.session.get("lang", "en")
     local_subnets = detect_local_subnets()
+    container_subnets = detect_container_subnets()
+    vlan = str(vlan_id or "").strip()
 
     if action == "skip":
         await set_setup_step("finish")
@@ -247,27 +279,29 @@ async def setup_subnet_post(
                 request,
                 step="subnet",
                 local_subnets=local_subnets,
+                container_subnets=container_subnets,
                 selected_subnet=subnets,
+                selected_vlan=vlan,
                 error=translate("setup.subnet.required", lang),
             ),
             status_code=400,
         )
 
     try:
-        normalized = normalize_subnets(subnet_list)
+        normalized = reject_container_scan_targets(subnet_list)
         if not normalized:
             raise ValueError(translate("setup.subnet.required", lang))
         if any(is_cgnat_subnet(item) for item in normalized):
             raise ValueError(translate("setup.subnet.cgnat_warning", lang))
         await license_service.enforce_discovery_scan(normalized)
-        await save_setup_subnet(normalized[0])
+        await save_setup_subnet(normalized[0], vlan_id=vlan)
         scan = await db.create_discovery_scan("quick", json.dumps(normalized))
         await save_setup_scan_id(scan["id"])
         request.session["setup_scan_id"] = scan["id"]
         await discovery_scheduler.start_scan(scan["id"], normalized, "quick")
         await set_setup_step("discovery")
         return RedirectResponse(url="/setup/discovery", status_code=303)
-    except (ValueError, LicenseLimitError) as exc:
+    except (ValueError, LicenseLimitError, RuntimeError) as exc:
         return render_template(
             request,
             "setup/subnet.html",
@@ -275,7 +309,9 @@ async def setup_subnet_post(
                 request,
                 step="subnet",
                 local_subnets=local_subnets,
+                container_subnets=container_subnets,
                 selected_subnet=subnets.strip(),
+                selected_vlan=vlan,
                 error=_license_error_message(exc, lang),
             ),
             status_code=400,

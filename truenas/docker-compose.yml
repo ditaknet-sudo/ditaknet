@@ -9,12 +9,14 @@
 # 3) Pin DITAKNET_VERSION to an exact release (e.g. 2.0.2).
 #
 # For better LAN discovery / ARP visibility, prefer:
-#   docker-compose.host-network.yml
+#   docker-compose.host-network.yml  (recommended — sees the real LAN)
+# Bridge mode may only detect Docker networks such as 172.18.0.0/16 unless you
+# also set DITAKNET_HOST_SUBNETS to your LAN CIDR.
 # ==========================================================================
 
 services:
   ditaknet:
-    image: ghcr.io/ditaknet-sudo/ditaknet:${DITAKNET_VERSION:-2.0.3}
+    image: ghcr.io/ditaknet-sudo/ditaknet:${DITAKNET_VERSION:-2.0.4}
     pull_policy: missing
     restart: unless-stopped
     init: true

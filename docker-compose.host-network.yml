@@ -1,0 +1,18 @@
+# ==========================================================================
+# DitakNet — host networking overlay (Linux / TrueNAS)
+# --------------------------------------------------------------------------
+# Use with the root compose file so the container shares the host network
+# stack and can see the real LAN (not Docker bridge 172.18.0.0/16):
+#
+#   docker compose -f docker-compose.yml -f docker-compose.host-network.yml up -d
+#
+# Do not publish ports when host networking is enabled — the UI listens on
+# http://HOST_IP:5833 directly.
+# Windows Docker Desktop: host networking does not expose the Windows LAN;
+# run scripts/detect-host-subnets.ps1 instead and keep bridge mode.
+# ==========================================================================
+
+services:
+  ditaknet:
+    network_mode: host
+    ports: !reset []

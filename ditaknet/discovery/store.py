@@ -251,14 +251,21 @@ async def _sync_refresh_subnets_from_monitored() -> None:
 
 
 async def list_discovery_monitored_subnets() -> list[str]:
+    from ditaknet.discovery.subnet import is_likely_container_subnet
+
     nets = await list_monitored_networks(enabled_only=True)
     if nets:
-        return [str(n.get("cidr") or "") for n in nets if n.get("cidr")]
+        return [
+            str(n.get("cidr") or "")
+            for n in nets
+            if n.get("cidr") and not is_likely_container_subnet(str(n.get("cidr") or ""))
+        ]
     raw = await get_app_setting("discovery_refresh_subnets", "[]")
     try:
-        return [str(item) for item in json.loads(raw or "[]") if item]
+        items = [str(item) for item in json.loads(raw or "[]") if item]
     except (TypeError, json.JSONDecodeError):
-        return []
+        items = []
+    return [cidr for cidr in items if not is_likely_container_subnet(cidr)]
 
 
 async def set_monitored_network_last_scan(network_id: int, scan_id: int) -> None:

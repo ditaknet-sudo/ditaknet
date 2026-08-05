@@ -4,9 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from ditaknet.config import settings
 from ditaknet.core.licensing import LicenseLimitError, license_service
 from ditaknet.discovery import store as discovery_store
-from ditaknet.discovery.subnet import is_private_subnet, normalize_subnets
+from ditaknet.discovery.subnet import (
+    is_private_subnet,
+    normalize_subnets,
+    validate_scan_size,
+)
 
 
 async def validate_network_payload(
@@ -107,6 +112,7 @@ async def start_network_scan(network_id: int, *, request_id: str = "") -> dict:
         )
     cidr = str(net.get("cidr") or "")
     scan_mode = str(net.get("scan_mode") or "normal")
+    validate_scan_size([cidr], settings.discovery_max_hosts_per_scan)
     await license_service.enforce_discovery_scan([cidr])
     import json
 
@@ -116,6 +122,14 @@ async def start_network_scan(network_id: int, *, request_id: str = "") -> dict:
     scan = await db.create_discovery_scan(scan_mode, json.dumps([cidr]), request_id=request_id)
     scan_id = int(scan["id"])
     await db.update_discovery_scan(scan_id, monitored_network_id=network_id)
-    await discovery_scheduler.start_scan(scan_id, [cidr], scan_mode)
+    try:
+        await discovery_scheduler.start_scan(scan_id, [cidr], scan_mode)
+    except RuntimeError as exc:
+        await db.update_discovery_scan(
+            scan_id,
+            status="failed",
+            error_message=str(exc),
+        )
+        raise ValueError(str(exc)) from exc
     await discovery_store.set_monitored_network_last_scan(network_id, scan_id)
     return {"scan_id": scan_id, "network_id": network_id, "cidr": cidr}

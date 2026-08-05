@@ -1,0 +1,19 @@
+{
+  "product": "DitakNet",
+  "version": "2.0.4",
+  "release_date": "2026-08-05",
+  "importance": "high",
+  "critical_security_update": false,
+  "artifact": "ditaknet-2.0.4-linux-amd64.tar",
+  "artifact_size_bytes": 69787648,
+  "sha256": "1ba285dac3508b81ba9f66e726b4245c38d976f87dd280cfafd0b1e6346a7e75",
+  "docker_image": "ghcr.io/ditaknet-sudo/ditaknet:2.0.4",
+  "platform": "linux/amd64",
+  "database_compatible_from": [
+    "2.0.2",
+    "2.0.3"
+  ],
+  "requires_backup_before_upgrade": true,
+  "release_notes": "notes/2.0.4.md",
+  "install_guide": "INSTALL-2.0.4.md"
+}

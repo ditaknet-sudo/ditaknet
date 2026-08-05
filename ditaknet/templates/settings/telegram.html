@@ -7,37 +7,83 @@
 <div class="row g-4">
     {% include "settings/_sidebar.html" %}
     <div class="col-md-9">
+        {% if saved %}
+        <div class="alert alert-success">{{ t('settings.telegram.saved') }}</div>
+        {% endif %}
         {% if sent %}
         <div class="alert alert-success">{{ t('settings.telegram.test_sent') }}</div>
+        {% endif %}
+        {% if error %}
+        <div class="alert alert-danger">{{ error }}</div>
         {% endif %}
         <div class="card shadow-sm border-0">
             <div class="card-header bg-transparent fw-bold pt-4 d-flex justify-content-between align-items-center">
                 <span>{{ t('settings.telegram.title') }}</span>
-                {% if settings.telegram_enabled %}
+                {% if telegram_configured %}
                 <span class="badge bg-success">{{ t('settings.status.configured') }}</span>
                 {% else %}
                 <span class="badge bg-secondary">{{ t('settings.status.not_configured') }}</span>
                 {% endif %}
             </div>
             <div class="card-body">
-                <div class="row g-3">
+                <div class="alert alert-info">{{ t('settings.telegram.recovery_note') }}</div>
+                <form method="POST" action="/settings/telegram" class="row g-3">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <div class="col-md-6">
-                        <div class="d-flex justify-content-between border-bottom py-2">
-                            <span class="text-muted">{{ t('settings.telegram.bot_token') }}</span>
-                            <span>{% if settings.telegram_bot_token %}<span class="badge bg-success">{{ t('about.yes') }}</span>{% else %}<span class="badge bg-danger">{{ t('about.no') }}</span>{% endif %}</span>
+                        <label class="form-label" for="telegram_bot_token">{{ t('settings.telegram.bot_token') }}</label>
+                        <input
+                            class="form-control font-monospace"
+                            type="password"
+                            id="telegram_bot_token"
+                            name="bot_token"
+                            autocomplete="off"
+                            placeholder="{% if has_bot_token %}{{ t('settings.telegram.keep_existing') }}{% else %}123456:ABC-DEF...{% endif %}"
+                        >
+                        <div class="form-text">
+                            {% if has_bot_token %}
+                            <span class="badge bg-success">{{ t('about.yes') }}</span> {{ t('settings.telegram.token_present') }}
+                            {% else %}
+                            <span class="badge bg-danger">{{ t('about.no') }}</span> {{ t('settings.telegram.token_missing') }}
+                            {% endif %}
                         </div>
                     </div>
                     <div class="col-md-6">
-                        <div class="d-flex justify-content-between border-bottom py-2">
-                            <span class="text-muted">{{ t('settings.telegram.chat_id') }}</span>
-                            <span>{% if settings.telegram_chat_id %}<span class="badge bg-success">{{ t('about.yes') }}</span>{% else %}<span class="badge bg-danger">{{ t('about.no') }}</span>{% endif %}</span>
+                        <label class="form-label" for="telegram_chat_id">{{ t('settings.telegram.chat_id') }}</label>
+                        <input
+                            class="form-control font-monospace"
+                            type="text"
+                            id="telegram_chat_id"
+                            name="chat_id"
+                            value="{{ chat_id_display }}"
+                            autocomplete="off"
+                            placeholder="-100xxxxxxxxxx"
+                        >
+                        <div class="form-text">
+                            {% if has_chat_id %}
+                            <span class="badge bg-success">{{ t('about.yes') }}</span> {{ t('settings.telegram.chat_present') }}
+                            {% else %}
+                            <span class="badge bg-danger">{{ t('about.no') }}</span> {{ t('settings.telegram.chat_missing') }}
+                            {% endif %}
                         </div>
                     </div>
-                </div>
-                <form method="POST" action="/settings/telegram/test" class="mt-4">
-                    <button type="submit" class="btn btn-primary">
+                    <div class="col-12 d-flex flex-wrap gap-2">
+                        <button type="submit" class="btn btn-primary">
+                            <i class="bi bi-save me-1"></i> {{ t('settings.telegram.save') }}
+                        </button>
+                        <button type="submit" class="btn btn-outline-danger" name="clear" value="1" formaction="/settings/telegram" formmethod="post">
+                            {{ t('settings.telegram.clear') }}
+                        </button>
+                    </div>
+                </form>
+                <hr class="my-4">
+                <form method="POST" action="/settings/telegram/test">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <button type="submit" class="btn btn-outline-primary" {% if not telegram_configured %}disabled{% endif %}>
                         <i class="bi bi-send me-1"></i> {{ t('settings.telegram.test') }}
                     </button>
+                    {% if not telegram_configured %}
+                    <div class="form-text">{{ t('settings.telegram.test_requires_config') }}</div>
+                    {% endif %}
                 </form>
             </div>
         </div>

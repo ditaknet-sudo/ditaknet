@@ -1,16 +1,16 @@
 # ==========================================================================
 # DitakNet — TrueNAS SCALE Custom App (host networking)
 # --------------------------------------------------------------------------
-# Use this variant when LAN discovery / ping / ARP / MAC visibility matters.
-# Host network shares the TrueNAS network stack — do NOT declare ports:.
-# The UI is still reached at http://TRUENAS-IP:5833
+# For better LAN discovery / ARP visibility, this file is the recommended
+# default for TrueNAS SCALE Custom Apps (host network sees the real LAN).
+# Bridge variant: docker-compose.yml (may only show Docker 172.18.x.x).
 #
 # Pin DITAKNET_VERSION to an exact release; floating tags are unsupported.
 # ==========================================================================
 
 services:
   ditaknet:
-    image: ghcr.io/ditaknet-sudo/ditaknet:${DITAKNET_VERSION:-2.0.3}
+    image: ghcr.io/ditaknet-sudo/ditaknet:${DITAKNET_VERSION:-2.0.4}
     pull_policy: missing
     restart: unless-stopped
     init: true

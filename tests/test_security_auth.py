@@ -111,9 +111,9 @@ def test_verify_password_rejects_non_string_inputs() -> None:
     assert verify_password("candidate", None) is False  # type: ignore[arg-type]
 
 
-def test_legacy_plaintext_verification_requires_an_exact_match() -> None:
-    assert verify_password("legacy-secret", "legacy-secret") is True
-    assert verify_password("Legacy-secret", "legacy-secret") is False
+def test_verify_password_rejects_plaintext_secrets() -> None:
+    assert verify_password("legacy-secret", "legacy-secret") is False
+    assert verify_password("change-me", "change-me") is False
 
 
 @pytest.mark.parametrize("password", ["", "short", "password", "alllowercase"])

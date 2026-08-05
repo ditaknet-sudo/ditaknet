@@ -18,6 +18,9 @@
         <a href="/settings/domain" class="list-group-item list-group-item-action{% if active == 'domain' %} active{% endif %}"{% if active == 'domain' %} aria-current="true"{% endif %}>
             <i class="bi bi-globe2 me-2"></i> {{ t('settings.nav.domain') }}
         </a>
+        <a href="/settings/devices" class="list-group-item list-group-item-action{% if active == 'devices' %} active{% endif %}"{% if active == 'devices' %} aria-current="true"{% endif %}>
+            <i class="bi bi-hdd-rack me-2"></i> {{ t('settings.nav.devices') }}
+        </a>
         <a href="/settings/users" class="list-group-item list-group-item-action{% if active == 'users' %} active{% endif %}"{% if active == 'users' %} aria-current="true"{% endif %}>
             <i class="bi bi-people me-2"></i> {{ t('settings.nav.users_roles') }}
         </a>

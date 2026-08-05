@@ -10,7 +10,8 @@
   </div>
   <div class="mb-3">
     <label class="form-label">{{ t('setup.admin.username') }}</label>
-    <input class="form-control" name="username" value="admin" required>
+    <input class="form-control" name="username" value="admin" readonly required aria-readonly="true">
+    <div class="form-text">{{ t('setup.admin.username_fixed') }}</div>
   </div>
   <div class="mb-3">
     <label class="form-label">{{ t('setup.admin.password') }}</label>

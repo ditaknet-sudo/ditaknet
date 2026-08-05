@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}{{ t('settings.devices.title') }}{% endblock %}
+{% block header %}{{ t('settings.devices.title') }}{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+  {% include "settings/_sidebar.html" %}
+  <div class="col-md-9">
+    {% if message %}
+    <div class="alert alert-success">{{ message }}</div>
+    {% endif %}
+    {% if error %}
+    <div class="alert alert-danger">{{ error }}</div>
+    {% endif %}
+
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+      <div>
+        <h2 class="h5 mb-1">{{ t('settings.devices.title') }}</h2>
+        <div class="text-muted small">{{ t('settings.devices.subtitle') }}</div>
+      </div>
+      <a href="/settings/devices/new" class="btn btn-primary btn-sm">
+        <i class="bi bi-plus-lg"></i> {{ t('settings.devices.add') }}
+      </a>
+    </div>
+
+    <div class="card border-0 shadow-sm">
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th>{{ t('settings.devices.name') }}</th>
+              <th>{{ t('settings.devices.host') }}</th>
+              <th>{{ t('settings.devices.adapter') }}</th>
+              <th>{{ t('settings.devices.mode') }}</th>
+              <th>{{ t('settings.devices.status') }}</th>
+              <th>{{ t('settings.devices.last_connection') }}</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+          {% for d in devices %}
+            <tr>
+              <td>
+                <div class="fw-semibold">{{ d.name }}</div>
+                <div class="small text-muted">{{ d.external_device_id or '—' }} · {{ d.device_model or '—' }}</div>
+                {% if not d.enabled %}<span class="badge text-bg-secondary">{{ t('settings.devices.disabled') }}</span>{% endif %}
+              </td>
+              <td class="small font-monospace">{{ d.host or '—' }}:{{ d.listen_port or '—' }}<div class="text-muted">{{ d.transport|upper }}</div></td>
+              <td class="small">{{ d.adapter_key }}</td>
+              <td class="small">{{ d.mode }}</td>
+              <td>
+                {% if d.connection_status == 'online' %}
+                <span class="badge text-bg-success">{{ d.connection_status }}</span>
+                {% elif d.connection_status == 'error' %}
+                <span class="badge text-bg-danger">{{ d.connection_status }}</span>
+                {% else %}
+                <span class="badge text-bg-secondary">{{ d.connection_status or 'unknown' }}</span>
+                {% endif %}
+              </td>
+              <td class="small">{{ d.last_connection_at or '—' }}</td>
+              <td class="text-nowrap text-end">
+                <a class="btn btn-sm btn-outline-secondary" href="/settings/devices/{{ d.id }}/edit">{{ t('settings.devices.edit') }}</a>
+                <a class="btn btn-sm btn-outline-secondary" href="/settings/devices/{{ d.id }}/logs">{{ t('settings.devices.logs') }}</a>
+                <form class="d-inline" method="post" action="/settings/devices/{{ d.id }}/test">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <button class="btn btn-sm btn-outline-primary" type="submit">{{ t('settings.devices.test') }}</button>
+                </form>
+                {% if d.enabled %}
+                <form class="d-inline" method="post" action="/settings/devices/{{ d.id }}/disable">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <button class="btn btn-sm btn-outline-warning" type="submit">{{ t('settings.devices.disable') }}</button>
+                </form>
+                {% else %}
+                <form class="d-inline" method="post" action="/settings/devices/{{ d.id }}/enable">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <button class="btn btn-sm btn-outline-success" type="submit">{{ t('settings.devices.enable') }}</button>
+                </form>
+                {% endif %}
+                <form class="d-inline" method="post" action="/settings/devices/{{ d.id }}/delete" onsubmit="return confirm('Delete this device?');">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <button class="btn btn-sm btn-outline-danger" type="submit">{{ t('settings.devices.delete') }}</button>
+                </form>
+              </td>
+            </tr>
+          {% else %}
+            <tr><td colspan="7" class="text-center text-muted py-4">{{ t('settings.devices.empty') }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="alert alert-light border mt-3 small mb-0">
+      <strong>{{ t('settings.devices.push_hint_title') }}</strong>
+      <div class="font-monospace">POST /api/device-integration/push/{id}</div>
+      <div class="font-monospace">POST /api/device-integration/push/by-device-id/{external_device_id}</div>
+      <div class="mt-1">{{ t('settings.devices.push_hint_body') }}</div>
+    </div>
+  </div>
+</div>
+{% endblock %}

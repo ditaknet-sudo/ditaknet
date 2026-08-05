@@ -95,6 +95,7 @@ def _create_sqlite_snapshot(source: Path, target: Path) -> None:
     target_connection: sqlite3.Connection | None = None
     try:
         source_connection = sqlite3.connect(str(source))
+        source_connection.execute("PRAGMA busy_timeout=5000")
         target_connection = sqlite3.connect(str(target))
         source_connection.backup(target_connection)
         target_connection.commit()
@@ -428,7 +429,7 @@ async def create_full_backup(
     ) as tmp:
         tmp_path = Path(tmp)
         snapshot = tmp_path / "database.sqlite3"
-        _create_sqlite_snapshot(source, snapshot)
+        await asyncio.to_thread(_create_sqlite_snapshot, source, snapshot)
 
         table_counts = await _table_counts()
         settings_export = await _export_settings_safe()

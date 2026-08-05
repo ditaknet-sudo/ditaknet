@@ -25,7 +25,7 @@ async def system_logs_page(
         "system/logs.html",
         {
             "lang": lang,
-            "t": lambda k, **kw: translate(k, lang, **kw),
+            "t": (lambda k, *a, **kw: (lambda _t: (a[0] if a and (_t == k or not _t) else _t))(translate(k, lang, **kw))),
             "asset_build": LOGS_ASSET_BUILD,
         },
     )

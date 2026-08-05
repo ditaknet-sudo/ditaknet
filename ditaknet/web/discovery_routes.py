@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Form, Query, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from ditaknet import database as db
 from ditaknet.core.discovery_dashboard import build_discovery_page_context
 from ditaknet.core.licensing import LicenseLimitError, license_service
 from ditaknet.discovery import store as discovery_store
@@ -20,7 +21,7 @@ router = APIRouter(include_in_schema=False, dependencies=[Depends(verify_web_csr
 
 def _ctx(request: Request, **extra):
     lang = request.session.get("lang", "en")
-    base = {"lang": lang, "t": lambda k, **kw: translate(k, lang, **kw)}
+    base = {"lang": lang, "t": (lambda k, *a, **kw: (lambda _t: (a[0] if a and (_t == k or not _t) else _t))(translate(k, lang, **kw)))}
     base.update(extra)
     return base
 
@@ -184,6 +185,50 @@ async def discovery_devices(
     if scan_id:
         url += f"&scan_id={scan_id}"
     return RedirectResponse(url=url, status_code=303)
+
+
+@router.get("/discovery/devices/{device_id}/detail", response_class=HTMLResponse)
+async def discovery_device_detail(
+    device_id: int,
+    request: Request,
+    user: str = Depends(require_web_permissions("discovery.view")),
+):
+    device = await db.get_discovered_device(device_id)
+    if not device:
+        raise HTTPException(status_code=404, detail="Discovered device not found")
+    from ditaknet.discovery.result import structured_device_result
+    from ditaknet.discovery.snmp_probe import snmp_status
+    import json
+
+    meta: dict = {}
+    try:
+        meta = json.loads(device.get("raw_metadata_json") or "{}")
+    except (TypeError, json.JSONDecodeError):
+        meta = {}
+    if not isinstance(meta, dict):
+        meta = {}
+    structured = structured_device_result(device)
+    hostname_sources = []
+    for key, label in (
+        ("dns_name", "dns"),
+        ("mdns_name", "mdns"),
+        ("netbios_name", "netbios"),
+        ("dhcp_hostname", "dhcp"),
+    ):
+        if meta.get(key):
+            hostname_sources.append(label)
+    snmp = meta.get("snmp") if isinstance(meta.get("snmp"), dict) else await snmp_status()
+    return render_template(
+        request,
+        "discovery/device_detail.html",
+        _ctx(
+            request,
+            device=device,
+            structured=structured,
+            hostname_sources=hostname_sources,
+            snmp=snmp,
+        ),
+    )
 
 
 @router.post("/discovery/devices/{device_id}/link-employee")

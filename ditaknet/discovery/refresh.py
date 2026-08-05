@@ -11,7 +11,7 @@ from ditaknet import database as db
 from ditaknet.config import settings
 from ditaknet.core.licensing import license_service
 from ditaknet.discovery.scheduler import discovery_scheduler
-from ditaknet.discovery.subnet import normalize_subnets
+from ditaknet.discovery.subnet import reject_container_scan_targets
 
 REFRESH_INTERVAL_SETTING = "discovery_refresh_interval_minutes"
 
@@ -31,14 +31,32 @@ async def ensure_refresh_defaults() -> None:
     return
 
 
-async def register_monitored_subnet(subnet: str) -> None:
+async def register_monitored_subnet(subnet: str, *, vlan_id: str = "", name: str = "") -> None:
     from ditaknet.discovery import store as discovery_store
+    from ditaknet.discovery.subnet import reject_container_scan_targets
 
-    normalized = normalize_subnets([subnet.strip()])
+    normalized = reject_container_scan_targets([subnet.strip()])
     if not normalized:
         return
-    await discovery_store.register_discovery_subnet(normalized[0])
-
+    cidr = normalized[0]
+    existing = await discovery_store.list_monitored_networks(enabled_only=False)
+    for net in existing:
+        if str(net.get("cidr") or "") == cidr:
+            updates: dict[str, Any] = {}
+            if vlan_id.strip() and not str(net.get("vlan_id") or "").strip():
+                updates["vlan_id"] = vlan_id.strip()
+            if updates:
+                await discovery_store.update_monitored_network(int(net["id"]), **updates)
+            return
+    await discovery_store.create_monitored_network(
+        name=(name or f"Network {cidr}").strip() or f"Network {cidr}",
+        cidr=cidr,
+        vlan_id=vlan_id.strip(),
+        description="Configured during setup",
+        scan_mode="quick",
+        enabled=True,
+        auto_refresh_enabled=True,
+    )
 
 async def run_discovery_refresh() -> dict[str, Any]:
     """Start a refresh scan when monitored networks are configured."""
@@ -53,6 +71,13 @@ async def run_discovery_refresh() -> dict[str, Any]:
     ]
     if not subnets:
         subnets = await discovery_store.list_discovery_monitored_subnets()
+    if not subnets:
+        return {"started": False, "reason": "no_subnets"}
+    try:
+        subnets = reject_container_scan_targets(subnets)
+    except ValueError as exc:
+        logger.warning("Discovery refresh skipped container networks: {}", exc)
+        return {"started": False, "reason": "container_network"}
     if not subnets:
         return {"started": False, "reason": "no_subnets"}
 

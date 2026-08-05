@@ -30,16 +30,6 @@ MONITORING_USE_CASES: list[dict[str, str]] = [
         "description_key": "usecase.home.description",
     },
     {
-        "id": "cctv_camera",
-        "title_key": "usecase.cctv.title",
-        "description_key": "usecase.cctv.description",
-    },
-    {
-        "id": "servers_websites",
-        "title_key": "usecase.servers.title",
-        "description_key": "usecase.servers.description",
-    },
-    {
         "id": "business_network",
         "title_key": "usecase.business.title",
         "description_key": "usecase.business.description",
@@ -48,16 +38,6 @@ MONITORING_USE_CASES: list[dict[str, str]] = [
         "id": "professional_it",
         "title_key": "usecase.professional.title",
         "description_key": "usecase.professional.description",
-    },
-    {
-        "id": "corporate_attendance",
-        "title_key": "usecase.corporate.title",
-        "description_key": "usecase.corporate.description",
-    },
-    {
-        "id": "multi_office_branches",
-        "title_key": "usecase.multi_office.title",
-        "description_key": "usecase.multi_office.description",
     },
 ]
 

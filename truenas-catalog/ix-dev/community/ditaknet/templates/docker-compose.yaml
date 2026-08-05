@@ -74,7 +74,9 @@
 
 {% do tpl.notes.add_info("Create a backup and a TrueNAS dataset snapshot before every upgrade.") %}
 {% if values.network.host_network %}
-  {% do tpl.notes.add_warning("Host networking shares the TrueNAS network namespace. Use it only when bridge-mode discovery is insufficient.") %}
+  {% do tpl.notes.add_info("Host networking is enabled so DitakNet can see the TrueNAS LAN for discovery.") %}
+{% else %}
+  {% do tpl.notes.add_warning("Bridge networking may only show Docker networks (for example 172.18.0.0/16). Enable Host Network or set DITAKNET_HOST_SUBNETS to your LAN CIDR.") %}
 {% endif %}
 
 {{ tpl.render() | tojson }}

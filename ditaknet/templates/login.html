@@ -55,6 +55,12 @@
           <p class="login-card-subtitle">{{ t('login.subtitle') }}</p>
         </div>
 
+        {% if message %}
+        <div class="alert alert-success login-alert d-flex align-items-center gap-2" role="status">
+          <i class="bi bi-check-circle-fill"></i>
+          <span>{{ message }}</span>
+        </div>
+        {% endif %}
         {% if error %}
         <div class="alert alert-danger login-alert d-flex align-items-center gap-2" role="alert">
           <i class="bi bi-exclamation-triangle-fill"></i>
@@ -65,16 +71,26 @@
         <p class="login-retry-note">{{ t('login.retry_after', seconds=retry_after) }}</p>
         {% endif %}
 
+        {% if login_disabled %}
+        <div class="alert alert-warning">{{ t('login.no_users') }}</div>
+        <a class="btn btn-outline-primary w-100" href="/setup">{{ t('login.go_setup') }}</a>
+        {% else %}
         <form method="post" action="/login" class="login-form">
           <input type="hidden" name="login_csrf" value="{{ login_csrf }}">
           <div class="mb-3">
             <label class="form-label" for="username">{{ t('login.username') }}</label>
             <div class="input-group login-input-group">
               <span class="input-group-text"><i class="bi bi-person"></i></span>
-              <input class="form-control" id="username" name="username" value="{{ username|default('') }}" required autofocus autocomplete="username" spellcheck="false">
+              <select class="form-select" id="username" name="username" required autofocus>
+                {% for account in accounts %}
+                <option value="{{ account.username }}" {% if selected_username == account.username %}selected{% endif %}>
+                  {{ account.username }}{% if account.is_superadmin or account.role in ['admin', 'super_admin'] %} (admin){% endif %}
+                </option>
+                {% endfor %}
+              </select>
             </div>
           </div>
-          <div class="mb-4">
+          <div class="mb-3">
             <label class="form-label" for="password">{{ t('login.password') }}</label>
             <div class="input-group login-input-group">
               <span class="input-group-text"><i class="bi bi-lock"></i></span>
@@ -84,11 +100,22 @@
               </button>
             </div>
           </div>
+          <div class="d-flex justify-content-between align-items-center mb-4">
+            {% if telegram_configured %}
+            <a class="small" href="/login/forgot" id="forgot-password-link">{{ t('login.forgot_password') }}</a>
+            {% else %}
+            <span class="small text-muted" title="{{ t('login.forgot_requires_telegram') }}">{{ t('login.forgot_password') }}</span>
+            {% endif %}
+          </div>
           <button class="btn btn-primary login-submit w-100" type="submit">
             <i class="bi bi-box-arrow-in-right me-1"></i>
             {{ t('login.submit') }}
           </button>
         </form>
+        {% if not telegram_configured %}
+        <p class="small text-muted mt-3 mb-0">{{ t('login.forgot_requires_telegram') }}</p>
+        {% endif %}
+        {% endif %}
 
         <div class="login-security-row">
           <span><i class="bi bi-check2-circle"></i> {{ t('login.audit_protected') }}</span>
@@ -100,14 +127,24 @@
   </div>
   <script>
     document.querySelectorAll('[data-password-toggle]').forEach((button) => {
-      button.addEventListener('click', () => {
-        const input = document.getElementById('password');
-        const icon = button.querySelector('i');
-        const showing = input.type === 'text';
-        input.type = showing ? 'password' : 'text';
-        icon.className = showing ? 'bi bi-eye' : 'bi bi-eye-slash';
+      button.addEventListener("click", () => {
+        const input = document.getElementById("password");
+        const icon = button.querySelector("i");
+        if (!input) return;
+        const showing = input.type === "text";
+        input.type = showing ? "password" : "text";
+        icon.className = showing ? "bi bi-eye" : "bi bi-eye-slash";
       });
     });
+    const username = document.getElementById("username");
+    const forgot = document.getElementById("forgot-password-link");
+    if (username && forgot) {
+      const syncForgot = () => {
+        forgot.href = "/login/forgot?username=" + encodeURIComponent(username.value || "");
+      };
+      username.addEventListener("change", syncForgot);
+      syncForgot();
+    }
   </script>
 </body>
 </html>

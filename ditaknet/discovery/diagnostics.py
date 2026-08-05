@@ -199,10 +199,13 @@ def scan_result_payload(
     devices: list[dict[str, Any]],
     live_progress: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    from ditaknet.discovery.result import structured_device_result
+
     progress = merge_progress(scan, live_progress)
     subnets = parse_subnets(scan)
     diagnostics = build_scan_diagnostics(scan, progress)
     status = str(scan.get("status") or "")
+    structured = [structured_device_result(device) for device in devices]
     payload: dict[str, Any] = {
         "status": status,
         "subnet": subnets[0] if subnets else "",
@@ -219,6 +222,7 @@ def scan_result_payload(
         "probe_methods": parse_json_list(scan.get("probe_methods_json")),
         "diagnostics": diagnostics,
         "devices": devices,
+        "structured_devices": structured,
         "scan_id": scan.get("id"),
         "request_id": scan.get("request_id") or "",
         "started_at": scan.get("started_at") or scan.get("created_at"),

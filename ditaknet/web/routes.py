@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from datetime import datetime
 from typing import Optional
@@ -40,7 +41,7 @@ templates = Jinja2Templates(directory=templates_dir)
 
 router = APIRouter(include_in_schema=False, dependencies=[Depends(verify_web_csrf)])
 
-STATIC_ASSET_BUILD = "20260712subnet"
+STATIC_ASSET_BUILD = "20260805fixednav"
 
 def format_datetime(value):
     if not value:
@@ -144,7 +145,7 @@ def _page_context(request: Request) -> dict:
     ]
     return {
         "lang": lang,
-        "t": lambda k, **kw: translate(k, lang, **kw),
+        "t": (lambda k, *a, **kw: (lambda _t: (a[0] if a and (_t == k or not _t) else _t))(translate(k, lang, **kw))),
         "brand_display": translate("brand_name", lang),
         "app_name": settings.app_name,
         "app_display_name": settings.app_display_name,
@@ -203,9 +204,44 @@ def _enrich_alerts(alerts: list[dict], services: dict, hosts: dict) -> None:
 
 @router.get("/login", response_class=HTMLResponse)
 async def login_get(request: Request, lang: str | None = None):
+    from ditaknet.core.runtime_settings import telegram_enabled
+
     if lang and lang in supported_languages():
         request.session["lang"] = lang
-    return render_template(request, "login.html", {"login_csrf": ensure_csrf_token(request)})
+
+    accounts = await db.list_login_accounts()
+    if not accounts:
+        if not await db.is_setup_complete():
+            return RedirectResponse(url="/setup", status_code=303)
+        return render_template(
+            request,
+            "login.html",
+            {
+                "login_csrf": ensure_csrf_token(request),
+                "accounts": [],
+                "login_disabled": True,
+                "telegram_configured": await telegram_enabled(),
+                "error": "No active users are configured. Complete setup or restore a backup.",
+            },
+        )
+
+    selected = request.query_params.get("username") or ""
+    if selected and selected not in {item["username"] for item in accounts}:
+        selected = accounts[0]["username"]
+    elif not selected:
+        selected = accounts[0]["username"]
+
+    return render_template(
+        request,
+        "login.html",
+        {
+            "login_csrf": ensure_csrf_token(request),
+            "accounts": accounts,
+            "selected_username": selected,
+            "login_disabled": False,
+            "telegram_configured": await telegram_enabled(),
+        },
+    )
 
 
 @router.post("/login")
@@ -215,8 +251,45 @@ async def login_post(
     password: str = Form(...),
     login_csrf: str = Form(""),
 ):
+    from ditaknet.core.runtime_settings import telegram_enabled
+    from ditaknet.security import locked_retry_after_seconds
+
     validate_csrf_token(request, login_csrf)
-    user = await authenticate_user(username, password)
+    accounts = await db.list_login_accounts()
+    if not accounts:
+        if not await db.is_setup_complete():
+            return RedirectResponse(url="/setup", status_code=303)
+        return render_template(
+            request,
+            "login.html",
+            {
+                "login_csrf": ensure_csrf_token(request),
+                "accounts": [],
+                "login_disabled": True,
+                "telegram_configured": await telegram_enabled(),
+                "error": "No active users are configured.",
+            },
+            status_code=401,
+        )
+
+    allowed = {item["username"] for item in accounts}
+    clean_username = str(username or "").strip()
+    if clean_username not in allowed:
+        return render_template(
+            request,
+            "login.html",
+            {
+                "login_csrf": ensure_csrf_token(request),
+                "accounts": accounts,
+                "selected_username": accounts[0]["username"],
+                "login_disabled": False,
+                "telegram_configured": await telegram_enabled(),
+                "error": "Select a valid account from the list.",
+            },
+            status_code=400,
+        )
+
+    user = await authenticate_user(clean_username, password)
     if user:
         request.session.clear()
         request.session["user"] = {
@@ -243,21 +316,192 @@ async def login_post(
         except Exception as exc:
             logger.warning("Failed to create login audit log: {}", exc)
         return RedirectResponse(url="/dashboard", status_code=303)
+
     try:
         await db.create_audit_log(
             "login.failure",
-            actor=username or "unknown",
+            actor=clean_username or "unknown",
             resource="session",
             ip_address=request.client.host if request.client else "",
         )
     except Exception as exc:
         logger.warning("Failed to create failed-login audit log: {}", exc)
+
+    account_row = await db.get_user_by_username(clean_username)
+    retry_after = locked_retry_after_seconds(account_row)
     return render_template(
         request,
         "login.html",
-        {"error": "Invalid username or password", "login_csrf": ensure_csrf_token(request)},
+        {
+            "error": "Invalid username or password",
+            "login_csrf": ensure_csrf_token(request),
+            "accounts": accounts,
+            "selected_username": clean_username,
+            "login_disabled": False,
+            "telegram_configured": await telegram_enabled(),
+            "retry_after": retry_after,
+        },
         status_code=401,
     )
+
+
+@router.get("/login/forgot", response_class=HTMLResponse)
+async def login_forgot_get(request: Request, username: str | None = None):
+    from ditaknet.core.password_recovery import recovery_availability
+    from ditaknet.core.runtime_settings import telegram_enabled
+
+    accounts = await db.list_login_accounts()
+    if not accounts:
+        return RedirectResponse(url="/login", status_code=303)
+    selected = username or accounts[0]["username"]
+    if selected not in {item["username"] for item in accounts}:
+        selected = accounts[0]["username"]
+    availability = await recovery_availability(selected)
+    return render_template(
+        request,
+        "login_forgot.html",
+        {
+            "login_csrf": ensure_csrf_token(request),
+            "accounts": accounts,
+            "selected_username": selected,
+            "telegram_configured": await telegram_enabled(),
+            "recovery": availability,
+        },
+    )
+
+
+@router.post("/login/forgot")
+async def login_forgot_post(
+    request: Request,
+    username: str = Form(...),
+    login_csrf: str = Form(""),
+):
+    from ditaknet.core.password_recovery import (
+        PasswordRecoveryError,
+        recovery_availability,
+        request_password_reset,
+    )
+    from ditaknet.core.runtime_settings import telegram_enabled
+
+    validate_csrf_token(request, login_csrf)
+    accounts = await db.list_login_accounts()
+    clean_username = str(username or "").strip()
+    try:
+        await request_password_reset(
+            username=clean_username,
+            ip_address=request.client.host if request.client else "",
+        )
+        return RedirectResponse(
+            url=f"/login/reset?username={clean_username}",
+            status_code=303,
+        )
+    except PasswordRecoveryError as exc:
+        availability = await recovery_availability(clean_username)
+        return render_template(
+            request,
+            "login_forgot.html",
+            {
+                "login_csrf": ensure_csrf_token(request),
+                "accounts": accounts,
+                "selected_username": clean_username or (accounts[0]["username"] if accounts else ""),
+                "telegram_configured": await telegram_enabled(),
+                "recovery": availability,
+                "error": str(exc),
+            },
+            status_code=400,
+        )
+
+
+@router.get("/login/reset", response_class=HTMLResponse)
+async def login_reset_get(request: Request, username: str | None = None):
+    from ditaknet.core.password_recovery import recovery_availability
+    from ditaknet.core.runtime_settings import telegram_enabled
+
+    accounts = await db.list_login_accounts()
+    if not accounts:
+        return RedirectResponse(url="/login", status_code=303)
+    selected = username or accounts[0]["username"]
+    if selected not in {item["username"] for item in accounts}:
+        selected = accounts[0]["username"]
+    return render_template(
+        request,
+        "login_reset.html",
+        {
+            "login_csrf": ensure_csrf_token(request),
+            "accounts": accounts,
+            "selected_username": selected,
+            "telegram_configured": await telegram_enabled(),
+            "recovery": await recovery_availability(selected),
+        },
+    )
+
+
+@router.post("/login/reset")
+async def login_reset_post(
+    request: Request,
+    username: str = Form(...),
+    code: str = Form(...),
+    password: str = Form(...),
+    password_confirm: str = Form(...),
+    login_csrf: str = Form(""),
+):
+    from ditaknet.core.password_recovery import (
+        PasswordRecoveryError,
+        recovery_availability,
+        reset_password_with_code,
+    )
+    from ditaknet.core.runtime_settings import telegram_enabled
+
+    validate_csrf_token(request, login_csrf)
+    accounts = await db.list_login_accounts()
+    clean_username = str(username or "").strip()
+    if password != password_confirm:
+        return render_template(
+            request,
+            "login_reset.html",
+            {
+                "login_csrf": ensure_csrf_token(request),
+                "accounts": accounts,
+                "selected_username": clean_username,
+                "telegram_configured": await telegram_enabled(),
+                "recovery": await recovery_availability(clean_username),
+                "error": "Passwords do not match.",
+            },
+            status_code=400,
+        )
+    try:
+        await reset_password_with_code(
+            username=clean_username,
+            code=code,
+            new_password=password,
+            ip_address=request.client.host if request.client else "",
+        )
+        return render_template(
+            request,
+            "login.html",
+            {
+                "login_csrf": ensure_csrf_token(request),
+                "accounts": accounts,
+                "selected_username": clean_username,
+                "login_disabled": False,
+                "telegram_configured": await telegram_enabled(),
+                "message": "Password updated. Sign in with the new password.",
+            },
+        )
+    except PasswordRecoveryError as exc:
+        return render_template(
+            request,
+            "login_reset.html",
+            {
+                "login_csrf": ensure_csrf_token(request),
+                "accounts": accounts,
+                "selected_username": clean_username,
+                "telegram_configured": await telegram_enabled(),
+                "recovery": await recovery_availability(clean_username),
+                "error": str(exc),
+            },
+            status_code=400,
+        )
 
 
 @router.get("/logout")
@@ -332,7 +576,7 @@ async def dashboard(request: Request, user: str = Depends(get_current_user)):
             "suggested_actions": suggested,
             "overview_asset_build": "20260711kuma",
             "update_banner": update_banner,
-            "t": lambda k, **kw: translate(k, lang, **kw),
+            "t": (lambda k, *a, **kw: (lambda _t: (a[0] if a and (_t == k or not _t) else _t))(translate(k, lang, **kw))),
             "refresh_seconds": 45,
         },
     )
@@ -1154,7 +1398,7 @@ async def settings_data_backup_post(request: Request, user: str = Depends(requir
     from ditaknet.core.backup import create_backup
 
     try:
-        backup = create_backup()
+        backup = await asyncio.to_thread(create_backup)
         await db.create_audit_log(
             "backup.create",
             actor=user,
@@ -1170,6 +1414,15 @@ async def settings_data_backup_post(request: Request, user: str = Depends(requir
 
 @router.get("/settings/telegram", response_class=HTMLResponse)
 async def settings_telegram_view(request: Request, user: str = Depends(require_web_permissions("settings.view"))):
+    from ditaknet.core.runtime_settings import get_telegram_config, telegram_enabled
+
+    token, chat_id = await get_telegram_config()
+    error_code = request.query_params.get("error") or ""
+    error_message = ""
+    if error_code == "missing":
+        error_message = "Bot token and Chat ID are required."
+    elif error_code == "test_failed":
+        error_message = "Test failed. Check bot token, chat ID, and that the bot can message that chat."
     return render_template(
         request,
         "settings/telegram.html",
@@ -1177,8 +1430,72 @@ async def settings_telegram_view(request: Request, user: str = Depends(require_w
             "settings": settings,
             "active": "telegram",
             "sent": request.query_params.get("sent") == "1",
+            "saved": request.query_params.get("saved") == "1",
+            "error": error_message,
+            "telegram_configured": await telegram_enabled(),
+            "has_bot_token": bool(token),
+            "has_chat_id": bool(chat_id),
+            "chat_id_display": chat_id,
         },
     )
+
+
+@router.post("/settings/telegram")
+async def settings_telegram_save(
+    request: Request,
+    bot_token: str = Form(""),
+    chat_id: str = Form(""),
+    clear: str = Form(""),
+    user: str = Depends(require_web_permissions("settings.edit")),
+):
+    from ditaknet.core.runtime_settings import get_telegram_config
+    from ditaknet.core.setup_state import save_telegram_settings
+    from ditaknet.notifications.telegram import TelegramNotifier
+
+    if clear in {"1", "true", "on", "yes"}:
+        await save_telegram_settings("", "")
+        await _refresh_telegram_notifier("", "")
+        await db.create_audit_log(
+            "settings.telegram.clear",
+            actor=user,
+            resource="settings",
+            resource_id="telegram",
+        )
+        return RedirectResponse(url="/settings/telegram?saved=1", status_code=303)
+
+    current_token, current_chat = await get_telegram_config()
+    new_token = bot_token.strip() or current_token
+    new_chat = chat_id.strip() or current_chat
+    if not new_token or not new_chat:
+        return RedirectResponse(url="/settings/telegram?error=missing", status_code=303)
+
+    await save_telegram_settings(new_token, new_chat)
+    await _refresh_telegram_notifier(new_token, new_chat)
+    await db.create_audit_log(
+        "settings.telegram.save",
+        actor=user,
+        resource="settings",
+        resource_id="telegram",
+        detail="configured",
+    )
+    return RedirectResponse(url="/settings/telegram?saved=1", status_code=303)
+
+
+async def _refresh_telegram_notifier(bot_token: str, chat_id: str) -> None:
+    """Swap the live Telegram notifier so settings apply without container restart."""
+    try:
+        alert_engine = get_alert_engine()
+    except Exception:
+        return
+    from ditaknet.notifications.telegram import TelegramNotifier
+
+    alert_engine._notifiers = [
+        notifier
+        for notifier in list(alert_engine._notifiers)
+        if getattr(notifier, "name", "") != "telegram"
+    ]
+    if bot_token and chat_id:
+        alert_engine.register_notifier(TelegramNotifier(bot_token=bot_token, chat_id=chat_id))
 
 
 @router.get("/settings/reset", response_class=HTMLResponse)
@@ -1262,18 +1579,24 @@ async def notifications_page(request: Request, user: str = Depends(require_web_p
 
 @router.post("/settings/telegram/test")
 async def settings_telegram_test(request: Request, user: str = Depends(require_web_permissions("settings.edit"))):
-    alert_engine = get_alert_engine()
+    from ditaknet.core.runtime_settings import get_telegram_config
+    from ditaknet.notifications.telegram import TelegramNotifier
+
+    token, chat_id = await get_telegram_config()
+    if not token or not chat_id:
+        return RedirectResponse(url="/settings/telegram?error=missing", status_code=303)
+
     sent = False
-    for notifier in alert_engine._notifiers:
-        try:
-            if hasattr(notifier, "send"):
-                sent = await notifier.send(
-                    subject="DitakNet Test",
-                    message="DitakNet test notification",
-                    severity="warning",
-                ) or sent
-        except Exception as exc:
-            logger.error("Test notification failed: {}", exc)
+    try:
+        notifier = TelegramNotifier(bot_token=token, chat_id=chat_id)
+        sent = await notifier.send(
+            subject="DitakNet Test",
+            message="DitakNet test notification",
+            severity="warning",
+        )
+    except Exception as exc:
+        logger.error("Test notification failed: {}", exc)
     if not sent:
-        logger.warning("DitakNet test notification (console fallback — no notifiers configured)")
+        logger.warning("DitakNet test notification failed — check bot token and chat ID")
+        return RedirectResponse(url="/settings/telegram?error=test_failed", status_code=303)
     return RedirectResponse(url="/settings/telegram?sent=1", status_code=303)

@@ -7,7 +7,7 @@ from typing import Literal
 ScanProfile = Literal["quick", "normal", "deep"]
 
 # Grouped for classifier hints; union defines scan targets per profile.
-ROUTER_PORTS = {22, 23, 53, 80, 443, 161}
+ROUTER_PORTS = {22, 23, 53, 80, 443, 161, 8291}
 SERVER_PORTS = {22, 80, 443, 3389, 5900, 3306, 5432, 6379}
 WINDOWS_PORTS = {135, 139, 445, 3389}
 PRINTER_PORTS = {9100, 515, 631}
@@ -32,6 +32,7 @@ REQUIRED_COMMON_PORTS = {
     5833,
     8000,
     8080,
+    8291,
     8443,
     9100,
 }

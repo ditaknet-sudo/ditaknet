@@ -32,6 +32,7 @@ SOURCE_VALUES = {
     "agent_heartbeat",
     "vpn_heartbeat",
     "manual_update",
+    "app_checkin",
 }
 
 DEFAULT_PRIVACY_NOTICE = (
@@ -287,6 +288,7 @@ async def update_employee(
         "employee_code",
         "status",
         "privacy_notice_accepted",
+        "work_mode",
     )
     sets: list[str] = []
     values: list[Any] = []
@@ -297,6 +299,8 @@ async def update_employee(
                 value = int(bool(value))
             if key == "status":
                 value = "inactive" if value == "inactive" else "active"
+            if key == "work_mode":
+                value = "remote" if str(value).strip().lower() == "remote" else "onsite"
             sets.append(f"{key} = ?")
             values.append(value)
     if not sets:

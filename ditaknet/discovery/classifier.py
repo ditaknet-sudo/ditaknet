@@ -1,4 +1,4 @@
-"""Device type classification from ports, vendor, and HTTP metadata."""
+"""Device type classification from ports, vendor, hostname, and metadata evidence."""
 
 from __future__ import annotations
 
@@ -16,11 +16,26 @@ from ditaknet.discovery.ports import (
     WINDOWS_PORTS,
 )
 
-DEVICE_TYPES = (
+# Public taxonomy used by deep discovery UI/API.
+PUBLIC_DEVICE_TYPES = (
     "router",
     "switch",
-    "access_point",
+    "server",
+    "nas",
     "camera",
+    "printer",
+    "phone",
+    "tablet",
+    "workstation",
+    "laptop",
+    "smart_tv",
+    "iot",
+    "unknown",
+)
+
+# Includes legacy aliases kept for scoring/backward compatibility with stored rows.
+DEVICE_TYPES = PUBLIC_DEVICE_TYPES + (
+    "access_point",
     "nvr",
     "dvr",
     "pc",
@@ -28,12 +43,22 @@ DEVICE_TYPES = (
     "mobile_phone",
     "linux_server",
     "windows_server",
-    "printer",
-    "nas",
     "web_interface",
     "website",
-    "unknown",
 )
+
+_PUBLIC_ALIASES = {
+    "mobile_phone": "phone",
+    "pc": "workstation",
+    "mac": "laptop",
+    "linux_server": "server",
+    "windows_server": "server",
+    "nvr": "camera",
+    "dvr": "camera",
+    "access_point": "router",
+    "web_interface": "iot",
+    "website": "server",
+}
 
 
 @dataclass
@@ -42,10 +67,33 @@ class ClassificationResult:
     confidence: int = 0
     signals: list[str] = field(default_factory=list)
     evidence: list[str] = field(default_factory=list)
+    reasons: list[str] = field(default_factory=list)
+
+    def public_type(self) -> str:
+        return _PUBLIC_ALIASES.get(self.detected_type, self.detected_type)
 
 
 def _evidence_for_port(port: int) -> str:
     return f"port {port} open"
+
+
+def _normalize_public(result: ClassificationResult) -> ClassificationResult:
+    public = result.public_type()
+    reasons = list(result.evidence or result.reasons or [])
+    # Never claim 100% unless evidence is very strong.
+    confidence = int(result.confidence or 0)
+    if confidence >= 100:
+        confidence = 95 if len(reasons) >= 3 else 90
+    return ClassificationResult(
+        detected_type=public if public in {
+            "router", "switch", "server", "nas", "camera", "printer",
+            "phone", "tablet", "workstation", "laptop", "smart_tv", "iot", "unknown",
+        } else "unknown",
+        confidence=max(0, min(95, confidence)),
+        signals=result.signals,
+        evidence=reasons,
+        reasons=reasons,
+    )
 
 
 def classify_device(
@@ -61,10 +109,11 @@ def classify_device(
     snmp_descr: str = "",
     onvif_hint: bool = False,
     is_gateway: bool = False,
+    dhcp_hostname: str = "",
 ) -> ClassificationResult:
-    """Estimate device type with confidence 0–100 using evidence only."""
+    """Estimate device type with confidence 0–95 using evidence only."""
     vendor = vendor or lookup_vendor(mac_address)
-    host_label = (hostname or mdns_name or "").lower()
+    host_label = (hostname or mdns_name or dhcp_hostname or "").lower()
     scores: dict[str, int] = {t: 0 for t in DEVICE_TYPES}
     signals: list[str] = []
     evidence: list[str] = []
@@ -81,7 +130,7 @@ def classify_device(
         for port in sorted(open_ports & camera_signature_ports):
             evidence.append(_evidence_for_port(port))
     if 554 in open_ports:
-        scores["camera"] += 20
+        scores["camera"] += 25
         scores["nvr"] += 15
         scores["dvr"] += 15
         signals.append("rtsp_ports")
@@ -130,6 +179,10 @@ def classify_device(
     if 53 in open_ports:
         scores["router"] += 20
         evidence.append(_evidence_for_port(53))
+    if 8291 in open_ports:
+        scores["router"] += 35
+        signals.append("winbox")
+        evidence.append("MikroTik Winbox port 8291 open")
 
     if open_ports & ROUTER_PORTS and len(open_ports) <= 6:
         scores["router"] += 20
@@ -138,118 +191,126 @@ def classify_device(
     if vendor:
         vl = vendor.lower()
         if "hikvision" in vl or "dahua" in vl:
-            scores["camera"] += 35
+            scores["camera"] += 40
             signals.append("vendor_camera")
-            evidence.append(f"vendor indicates camera ({vendor})")
+            evidence.append(f"MAC vendor {vendor}")
         if "apple" in vl:
-            if host_label and any(
-                token in host_label
-                for token in ("iphone", "ipad", "galaxy", "pixel", "phone", "android", "mobile")
-            ):
-                scores["mobile_phone"] += 45
-                signals.append("vendor_apple_mobile")
-                evidence.append(f"Apple/mobile device ({vendor})")
+            if any(token in host_label for token in ("iphone", "phone", "ipod")):
+                scores["mobile_phone"] += 50
+                signals.append("vendor_apple_phone")
+                evidence.append(f"MAC vendor {vendor}")
+                evidence.append("hostname suggests iPhone")
+            elif any(token in host_label for token in ("ipad", "tablet")):
+                scores["tablet"] += 50
+                evidence.append(f"MAC vendor {vendor}")
+                evidence.append("hostname suggests iPad/tablet")
+            elif any(token in host_label for token in ("macbook", "mac-mini", "imac", "macbookpro", "macbookair")):
+                scores["mac"] += 45
+                evidence.append(f"MAC vendor {vendor}")
+                evidence.append("hostname suggests Mac laptop/desktop")
             else:
-                scores["mac"] += 40
-                signals.append("vendor_apple")
-                evidence.append(f"Apple device ({vendor})")
+                scores["mac"] += 30
+                evidence.append(f"MAC vendor {vendor}")
+        if "samsung" in vl:
+            if any(token in host_label for token in ("galaxy", "phone", "android", "sm-")):
+                scores["mobile_phone"] += 50
+                evidence.append(f"MAC vendor {vendor}")
+                evidence.append("hostname suggests Samsung phone")
+            elif any(token in host_label for token in ("tv", "tizen", "smart-tv")):
+                scores["smart_tv"] += 45
+                evidence.append(f"MAC vendor {vendor}")
+                evidence.append("hostname suggests smart TV")
+            else:
+                scores["mobile_phone"] += 20
+                evidence.append(f"MAC vendor {vendor}")
         if any(token in vl for token in ("dell", "lenovo", "asus", "acer", "msi", "microsoft")):
             scores["pc"] += 30
             signals.append("vendor_pc")
-            evidence.append(f"PC vendor ({vendor})")
-        if "cisco" in vl or "mikrotik" in vl or "tp-link" in vl or "ubiquiti" in vl:
-            scores["router"] += 20
+            evidence.append(f"MAC vendor {vendor}")
+        if any(token in vl for token in ("cisco", "mikrotik", "tp-link", "ubiquiti", "netgear")):
+            scores["router"] += 25
             scores["access_point"] += 10
             signals.append("vendor_network")
-            evidence.append(f"network vendor ({vendor})")
+            evidence.append(f"MAC vendor {vendor}")
         if "synology" in vl or "qnap" in vl:
             scores["nas"] += 40
             signals.append("vendor_nas")
-            evidence.append(f"NAS vendor ({vendor})")
-        if "hewlett" in vl or "hp " in vl or "canon" in vl or "epson" in vl:
+            evidence.append(f"MAC vendor {vendor}")
+        if any(token in vl for token in ("hewlett", "hp ", "canon", "epson", "brother")):
             scores["printer"] += 30
             signals.append("vendor_printer")
-            evidence.append(f"printer vendor ({vendor})")
+            evidence.append(f"MAC vendor {vendor}")
+        if "espressif" in vl or "grandstream" in vl:
+            scores["iot"] += 35
+            evidence.append(f"MAC vendor {vendor}")
 
     if http_title:
         tl = http_title.lower()
-        if "router" in tl or "gateway" in tl or "mikrotik" in tl:
+        if any(token in tl for token in ("router", "gateway", "mikrotik", "winbox")):
             scores["router"] += 25
-            signals.append("http_title_router")
-            evidence.append(f"HTTP title contains router clue ({http_title[:80]})")
+            evidence.append(f"HTTP title: {http_title[:80]}")
         if "camera" in tl or "ipcam" in tl:
             scores["camera"] += 25
-            signals.append("http_title_camera")
-            evidence.append(f"HTTP title contains camera clue ({http_title[:80]})")
-        if "nvr" in tl:
-            scores["nvr"] += 25
-            evidence.append(f"HTTP title contains NVR clue ({http_title[:80]})")
-        if "dvr" in tl:
-            scores["dvr"] += 30
-            evidence.append(f"HTTP title contains DVR clue ({http_title[:80]})")
+            evidence.append(f"HTTP title: {http_title[:80]}")
+        if "nvr" in tl or "dvr" in tl:
+            scores["camera"] += 25
+            evidence.append(f"HTTP title: {http_title[:80]}")
         if "printer" in tl:
             scores["printer"] += 25
-            evidence.append(f"HTTP title contains printer clue ({http_title[:80]})")
+            evidence.append(f"HTTP title: {http_title[:80]}")
 
     if http_server:
         sl = http_server.lower()
         if "nginx" in sl or "apache" in sl:
-            scores["website"] += 10
             scores["linux_server"] += 5
 
     if mdns_name:
         ml = mdns_name.lower()
         if "printer" in ml:
             scores["printer"] += 15
+            evidence.append(f"mDNS name suggests printer ({mdns_name})")
         if "nas" in ml or "synology" in ml:
             scores["nas"] += 20
             evidence.append(f"mDNS name suggests NAS ({mdns_name})")
+        if "apple-tv" in ml or "chromecast" in ml or "roku" in ml:
+            scores["smart_tv"] += 30
+            evidence.append(f"mDNS name suggests media device ({mdns_name})")
+        if "iphone" in ml:
+            scores["mobile_phone"] += 35
+            evidence.append(f"mDNS hostname contains iPhone ({mdns_name})")
 
     if host_label:
-        if any(token in host_label for token in ("repeater", "extender", "ap-", "-ap", "wifi")):
-            scores["access_point"] += 35
-            signals.append("hostname_ap")
-            evidence.append(f"hostname suggests access point ({hostname or mdns_name})")
-        if any(token in host_label for token in ("vacuum", "robot", "dreame", "roomba")):
-            scores["web_interface"] += 15
-            signals.append("hostname_iot")
-            evidence.append(f"hostname suggests IoT device ({hostname or mdns_name})")
-        if any(token in host_label for token in ("galaxy", "iphone", "pixel", "phone", "android", "mobile")):
+        if any(token in host_label for token in ("iphone", "galaxy", "pixel", "phone", "android", "mobile", "sm-")):
             scores["mobile_phone"] += 45
-            signals.append("hostname_phone")
-            evidence.append(f"hostname suggests mobile device ({hostname or mdns_name})")
-        if any(token in host_label for token in ("imac", "macbook", "mac-mini", "macbookpro", "macbookair")):
+            evidence.append(f"hostname suggests phone ({hostname or mdns_name or dhcp_hostname})")
+        if any(token in host_label for token in ("ipad", "tablet", "tab-")):
+            scores["tablet"] += 45
+            evidence.append(f"hostname suggests tablet ({hostname or mdns_name or dhcp_hostname})")
+        if any(token in host_label for token in ("macbook", "laptop", "notebook")):
             scores["mac"] += 40
-            signals.append("hostname_mac")
-            evidence.append(f"hostname suggests Mac ({hostname or mdns_name})")
+            scores["laptop"] += 40
+            evidence.append(f"hostname suggests laptop ({hostname or mdns_name or dhcp_hostname})")
         if any(token in host_label for token in ("desktop", "pc-", "-pc", "workstation", "optiplex", "thinkcentre")):
             scores["pc"] += 35
-            signals.append("hostname_pc")
-            evidence.append(f"hostname suggests PC ({hostname or mdns_name})")
-        if any(token in host_label for token in ("printer", "canon", "epson", "brother", "hp-")):
-            scores["printer"] += 30
-            signals.append("hostname_printer")
-            evidence.append(f"hostname suggests printer ({hostname or mdns_name})")
+            evidence.append(f"hostname suggests workstation ({hostname or mdns_name or dhcp_hostname})")
+        if any(token in host_label for token in ("tv", "bravia", "smart-tv", "apple-tv", "firetv")):
+            scores["smart_tv"] += 40
+            evidence.append(f"hostname suggests smart TV ({hostname or mdns_name or dhcp_hostname})")
         if any(token in host_label for token in ("cam", "ipcam", "nvr", "hikvision", "dahua")):
             scores["camera"] += 30
-            signals.append("hostname_camera")
-            evidence.append(f"hostname suggests camera ({hostname or mdns_name})")
-        if "dvr" in host_label:
-            scores["dvr"] += 35
-            signals.append("hostname_dvr")
-            evidence.append(f"hostname suggests DVR ({hostname or mdns_name})")
+            evidence.append(f"hostname suggests camera ({hostname or mdns_name or dhcp_hostname})")
+        if any(token in host_label for token in ("printer", "canon", "epson", "brother", "hp-")):
+            scores["printer"] += 30
+            evidence.append(f"hostname suggests printer ({hostname or mdns_name or dhcp_hostname})")
         if any(token in host_label for token in ("switch", "sw-", "-sw")):
             scores["switch"] += 35
-            signals.append("hostname_switch")
-            evidence.append(f"hostname suggests switch ({hostname or mdns_name})")
-        if any(token in host_label for token in ("router", "gateway", "cpe", "snr-cpe", "mikrotik")):
+            evidence.append(f"hostname suggests switch ({hostname or mdns_name or dhcp_hostname})")
+        if any(token in host_label for token in ("router", "gateway", "cpe", "mikrotik")):
             scores["router"] += 30
-            signals.append("hostname_router")
-            evidence.append(f"hostname suggests router ({hostname or mdns_name})")
-        if "docker" in host_label:
-            scores["linux_server"] += 20
-            signals.append("hostname_docker")
-            evidence.append(f"hostname suggests container host ({hostname or mdns_name})")
+            evidence.append(f"hostname suggests router ({hostname or mdns_name or dhcp_hostname})")
+        if any(token in host_label for token in ("vacuum", "robot", "iot", "esp", "sensor")):
+            scores["iot"] += 30
+            evidence.append(f"hostname suggests IoT ({hostname or mdns_name or dhcp_hostname})")
 
     if snmp_descr:
         sn = snmp_descr.lower()
@@ -271,7 +332,7 @@ def classify_device(
     if open_ports & WEB_PORTS and not any(
         scores[t] >= 25 for t in ("camera", "nvr", "router", "nas", "printer", "windows_server", "linux_server")
     ):
-        scores["web_interface"] += 25
+        scores["web_interface"] += 20
         evidence.append("HTTP/HTTPS response without stronger device type")
 
     if open_ports & SERVER_PORTS and scores["linux_server"] < 25 and scores["windows_server"] < 25:
@@ -281,49 +342,34 @@ def classify_device(
     best_score = scores[best_type]
 
     if not open_ports and not vendor and not http_title and not is_gateway and not host_label:
-        return ClassificationResult(
-            "unknown",
-            25,
-            signals or ["reachable_only"],
-            evidence or ["host responded but no open ports or metadata"],
-        )
-
-    if not open_ports and host_label and best_score <= 0:
-        best_type = max(scores, key=lambda k: scores[k])
-        best_score = scores[best_type]
-        if best_score > 0:
-            return ClassificationResult(
-                best_type,
-                min(100, 35 + best_score),
-                signals or ["hostname_only"],
-                evidence or [f"classified from hostname ({hostname or mdns_name})"],
+        return _normalize_public(
+            ClassificationResult(
+                "unknown",
+                25,
+                signals or ["reachable_only"],
+                evidence or ["host observed but no open ports or metadata"],
+                evidence or ["host observed but no open ports or metadata"],
             )
-        return ClassificationResult(
-            "unknown",
-            40,
-            signals or ["hostname_only"],
-            evidence or [f"hostname resolved ({hostname or mdns_name})"],
         )
 
     if best_score <= 0:
-        return ClassificationResult(
-            "unknown",
-            30,
-            signals or ["no_signals"],
-            evidence or ["reachable with insufficient classification evidence"],
+        return _normalize_public(
+            ClassificationResult(
+                "unknown",
+                30,
+                signals or ["no_signals"],
+                evidence or ["reachable with insufficient classification evidence"],
+                evidence or ["reachable with insufficient classification evidence"],
+            )
         )
 
-    confidence = min(100, 25 + best_score)
+    confidence = min(95, 25 + best_score)
 
-    if best_type == "windows_server" and not (has_rdp or (has_smb and has_rdp)):
-        if not (has_rdp or has_smb):
-            best_type = "unknown"
-            confidence = 30
-        elif has_smb and not has_rdp:
-            confidence = min(confidence, 55)
-            if not vendor and not http_title:
-                best_type = "unknown"
-                confidence = 40
+    if best_type == "windows_server" and not (has_rdp or has_smb):
+        best_type = "unknown"
+        confidence = 30
+    elif best_type == "windows_server" and has_smb and not has_rdp:
+        confidence = min(confidence, 55)
 
     if best_type == "linux_server":
         if not has_ssh:
@@ -332,13 +378,15 @@ def classify_device(
         elif not (vendor or http_title or mdns_name) and not (open_ports & {3306, 5432, 6379}):
             confidence = min(confidence, 55)
 
-    if best_type in {"camera", "nvr"} and 554 not in open_ports and not onvif_hint:
+    if best_type in {"camera", "nvr"} and 554 not in open_ports and not onvif_hint and "hikvision" not in vendor.lower() and "dahua" not in vendor.lower():
         confidence = min(confidence, 50)
 
     if best_type == "web_interface":
-        confidence = min(confidence, 60)
+        confidence = min(confidence, 55)
 
-    return ClassificationResult(best_type, confidence, signals, evidence)
+    return _normalize_public(
+        ClassificationResult(best_type, confidence, signals, evidence, evidence)
+    )
 
 
 def classification_from_metadata(metadata: dict[str, Any]) -> ClassificationResult:
@@ -360,4 +408,5 @@ def classification_from_metadata(metadata: dict[str, Any]) -> ClassificationResu
         snmp_descr=str(metadata.get("snmp_descr") or ""),
         onvif_hint=bool(metadata.get("onvif_hint")),
         is_gateway=bool(metadata.get("is_gateway")),
+        dhcp_hostname=str(metadata.get("dhcp_hostname") or ""),
     )

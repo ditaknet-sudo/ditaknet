@@ -16,7 +16,7 @@ router = APIRouter(include_in_schema=False, dependencies=[Depends(verify_web_csr
 
 def _ctx(request: Request, **extra):
     lang = request.session.get("lang", "en")
-    base = {"lang": lang, "t": lambda k, **kw: translate(k, lang, **kw)}
+    base = {"lang": lang, "t": (lambda k, *a, **kw: (lambda _t: (a[0] if a and (_t == k or not _t) else _t))(translate(k, lang, **kw)))}
     base.update(extra)
     return base
 
@@ -149,17 +149,121 @@ async def employee_detail(
     employee = await presence.get_employee(employee_id)
     if not employee:
         raise HTTPException(status_code=404, detail="Employee not found")
+    devices = await presence.list_employee_devices(employee_id)
+    work_mode = str(employee.get("work_mode") or "onsite").lower()
+    remote_summary = None
+    revealed_token = request.session.pop("remote_link_token", None)
+    revealed_path = request.session.pop("remote_link_path", None)
+    if work_mode == "remote":
+        try:
+            from ditaknet.core.hr import remote_checkin as remote
+
+            remote_summary = await remote.get_employee_remote_summary(employee_id)
+        except Exception:
+            remote_summary = None
+    checkin_url = ""
+    if revealed_token:
+        checkin_url = str(request.base_url).rstrip("/") + f"/app/check-in/{revealed_token}"
+    elif revealed_path:
+        checkin_url = str(request.base_url).rstrip("/") + revealed_path
     return render_template(
         request,
         "employee_presence/employee_detail.html",
         _ctx(
             request,
             employee=employee,
-            devices=await presence.list_employee_devices(employee_id),
+            devices=devices,
             presence=await presence.get_employee_presence(employee_id),
             events=await presence.list_presence_events(employee_id, limit=50),
+            work_mode=work_mode,
+            remote_summary=remote_summary,
+            app_checkin_url=checkin_url,
+            revealed_token=revealed_token or "",
+            message=str(request.query_params.get("msg") or ""),
         ),
     )
+
+
+@router.post("/employees/{employee_id}/work-mode")
+async def employee_work_mode_post(
+    employee_id: int,
+    request: Request,
+    work_mode: str = Form("onsite"),
+    user: str = Depends(get_current_user),
+):
+    from ditaknet.core import hr as hr_service
+
+    try:
+        updated = await hr_service.update_employee(employee_id, actor=user, work_mode=work_mode)
+        link = (updated or {}).get("remote_link") if updated else None
+        if link and link.get("token"):
+            request.session["remote_link_token"] = link["token"]
+            request.session["remote_link_path"] = link.get("app_checkin_path")
+            return RedirectResponse(url=f"/employees/{employee_id}?msg=token", status_code=303)
+    except Exception:
+        pass
+    return RedirectResponse(url=f"/employees/{employee_id}", status_code=303)
+
+
+async def _remote_link_action(employee_id: int, request: Request, user: str, action: str):
+    from ditaknet.core import hr as hr_service
+    from ditaknet.core.hr import remote_checkin as remote
+
+    try:
+        await hr_service.update_employee(employee_id, actor=user, work_mode="remote")
+        if action == "generate":
+            link = await remote.generate_link(employee_id, actor=user)
+        elif action == "rotate":
+            link = await remote.rotate_link(employee_id, actor=user)
+        elif action == "enable":
+            link = await remote.set_link_enabled(employee_id, enabled=True, actor=user)
+        elif action == "disable":
+            link = await remote.set_link_enabled(employee_id, enabled=False, actor=user)
+        elif action == "revoke":
+            link = await remote.revoke_link(employee_id, actor=user)
+        else:
+            link = None
+        if link and link.get("token"):
+            request.session["remote_link_token"] = link["token"]
+            request.session["remote_link_path"] = link.get("app_checkin_path")
+            return RedirectResponse(url=f"/employees/{employee_id}?msg=token", status_code=303)
+        return RedirectResponse(url=f"/employees/{employee_id}?msg={action}", status_code=303)
+    except Exception:
+        return RedirectResponse(url=f"/employees/{employee_id}?msg=error", status_code=303)
+
+
+@router.post("/employees/{employee_id}/app-checkin-token")
+async def employee_app_token_rotate(
+    employee_id: int,
+    request: Request,
+    user: str = Depends(get_current_user),
+):
+    return await _remote_link_action(employee_id, request, user, "rotate")
+
+
+@router.post("/employees/{employee_id}/remote-link/generate")
+async def employee_remote_generate(employee_id: int, request: Request, user: str = Depends(get_current_user)):
+    return await _remote_link_action(employee_id, request, user, "generate")
+
+
+@router.post("/employees/{employee_id}/remote-link/rotate")
+async def employee_remote_rotate(employee_id: int, request: Request, user: str = Depends(get_current_user)):
+    return await _remote_link_action(employee_id, request, user, "rotate")
+
+
+@router.post("/employees/{employee_id}/remote-link/enable")
+async def employee_remote_enable(employee_id: int, request: Request, user: str = Depends(get_current_user)):
+    return await _remote_link_action(employee_id, request, user, "enable")
+
+
+@router.post("/employees/{employee_id}/remote-link/disable")
+async def employee_remote_disable(employee_id: int, request: Request, user: str = Depends(get_current_user)):
+    return await _remote_link_action(employee_id, request, user, "disable")
+
+
+@router.post("/employees/{employee_id}/remote-link/revoke")
+async def employee_remote_revoke(employee_id: int, request: Request, user: str = Depends(get_current_user)):
+    return await _remote_link_action(employee_id, request, user, "revoke")
 
 
 @router.post("/employees/{employee_id}/manual-status")

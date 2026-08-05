@@ -18,10 +18,11 @@
 </div>
 
 <form method="post" id="continue-form" class="d-grid gap-2">
-  <button name="action" value="continue" class="btn btn-primary" id="continue-btn" {% if progress.status == 'running' %}disabled{% endif %}>
+  <button name="action" value="continue" class="btn btn-primary" id="continue-btn">
     {{ t('setup.continue') }}
   </button>
-  <button name="action" value="skip" class="btn btn-outline-secondary">{{ t('setup.discovery.skip') }}</button>
+  <button name="action" value="skip" class="btn btn-outline-secondary">{{ t('setup.discovery.skip', 'Skip for now') }}</button>
+  <p class="text-muted small text-center mt-2">{{ t('setup.discovery.background_hint', 'You can continue immediately. The scan will finish in the background.') }}</p>
 </form>
 
 <script>
@@ -47,7 +48,7 @@
       statusEl.textContent = data.status || '';
       barEl.style.width = (data.percent || 0) + '%';
       if (data.status && data.status !== 'running') {
-        continueBtn.disabled = false;
+        // Scan completed
       }
     } catch (e) {}
   }

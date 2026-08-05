@@ -85,7 +85,7 @@ class Settings(BaseSettings):
     app_base_url: str = Field(
         default="http://localhost:5833", validation_alias="APP_BASE_URL"
     )
-    app_version: str = Field(default="2.0.3", validation_alias="APP_VERSION")
+    app_version: str = Field(default="2.0.4", validation_alias="APP_VERSION")
     build_commit: str = Field(
         default="",
         validation_alias=AliasChoices("BUILD_COMMIT", "APP_BUILD_COMMIT", "GIT_COMMIT"),
@@ -102,17 +102,43 @@ class Settings(BaseSettings):
     app_build_date: str = Field(default="", validation_alias="APP_BUILD_DATE")
     app_deployment_mode: str = Field(default="", validation_alias="APP_DEPLOYMENT_MODE")
 
-    # ── About / Support (optional — empty fields hidden in UI) ──
+    # ── About / Support (manufacturer defaults — DitakNet public site) ──
     app_author_name: str = Field(default="DitakNet", validation_alias="APP_AUTHOR_NAME")
-    app_author_website: str = Field(default="", validation_alias="APP_AUTHOR_WEBSITE")
-    app_support_email: str = Field(default="", validation_alias="APP_SUPPORT_EMAIL")
+    app_author_website: str = Field(
+        default="https://www.ditaknet.com",
+        validation_alias="APP_AUTHOR_WEBSITE",
+    )
+    app_support_email: str = Field(
+        default="support@ditaknet.com",
+        validation_alias="APP_SUPPORT_EMAIL",
+    )
+    app_info_email: str = Field(
+        default="info@ditaknet.com",
+        validation_alias="APP_INFO_EMAIL",
+    )
     app_support_phone: str = Field(default="", validation_alias="APP_SUPPORT_PHONE")
     app_support_telegram: str = Field(
         default="", validation_alias="APP_SUPPORT_TELEGRAM"
     )
-    app_support_url: str = Field(default="", validation_alias="APP_SUPPORT_URL")
+    app_support_url: str = Field(
+        default="https://www.ditaknet.com/en/support",
+        validation_alias="APP_SUPPORT_URL",
+    )
     app_documentation_url: str = Field(
-        default="", validation_alias="APP_DOCUMENTATION_URL"
+        default="https://www.ditaknet.com/en/docs",
+        validation_alias="APP_DOCUMENTATION_URL",
+    )
+    app_contact_url: str = Field(
+        default="https://www.ditaknet.com/en/contact",
+        validation_alias="APP_CONTACT_URL",
+    )
+    app_demo_url: str = Field(
+        default="https://demo.ditaknet.com",
+        validation_alias="APP_DEMO_URL",
+    )
+    app_community_url: str = Field(
+        default="https://www.ditaknet.com/en/discussions",
+        validation_alias="APP_COMMUNITY_URL",
     )
 
     # Release/update metadata. Never auto-applies; notify-only.
@@ -234,7 +260,9 @@ class Settings(BaseSettings):
 
     # ── Web Dashboard / Auth ──────────────────────────────
     admin_username: str = Field(default="admin", validation_alias="ADMIN_USERNAME")
-    admin_password: str = Field(default="change-me", validation_alias="ADMIN_PASSWORD")
+    # Kept only for compatibility with older packaging checks. DitakNet never
+    # authenticates against this value; passwords live as hashes in SQLite.
+    admin_password: str = Field(default="", validation_alias="ADMIN_PASSWORD")
     secret_key: str = Field(default="", validation_alias="SECRET_KEY")
     session_secret: str = Field(default="change-me", validation_alias="SESSION_SECRET")
     jwt_secret: str = ""
@@ -291,6 +319,12 @@ class Settings(BaseSettings):
     # ── Network discovery ─────────────────────────────────
     discovery_max_concurrent: int = Field(
         default=8, validation_alias="DISCOVERY_MAX_CONCURRENT"
+    )
+    discovery_max_hosts_per_scan: int = Field(
+        default=4096,
+        ge=1,
+        le=65536,
+        validation_alias="DISCOVERY_MAX_HOSTS_PER_SCAN",
     )
     discovery_timeout_seconds: float = Field(
         default=2.0,

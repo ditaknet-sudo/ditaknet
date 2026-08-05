@@ -33,6 +33,7 @@ SETUP_NETWORK_COUNT_KEY = "setup_network_count"
 SETUP_DEVICE_COUNT_KEY = "setup_device_count"
 SETUP_NETWORK_TYPE_KEY = "setup_network_type"
 SETUP_SUBNET_KEY = "setup_selected_subnet"
+SETUP_VLAN_KEY = "setup_selected_vlan"
 SETUP_SCAN_ID_KEY = "setup_scan_id"
 SETUP_IMPORTED_COUNT_KEY = "setup_imported_count"
 
@@ -66,7 +67,10 @@ async def get_setup_status() -> dict[str, Any]:
         "current_step": await get_setup_step(),
         "system_name": await db.get_app_setting("system_name") or "",
         "default_language": await db.get_app_setting("default_language") or "en",
-        "admin_configured": bool(await db.get_app_setting("admin_username")),
+        "admin_configured": bool(
+            await db.get_app_setting("admin_username")
+            or await db.count_users(active_only=True)
+        ),
         "telegram_configured": bool(await db.get_app_setting("telegram_bot_token")),
         "monitoring_use_case": await get_monitoring_use_case(),
         "access_edition": "PROFESSIONAL",
@@ -78,9 +82,38 @@ async def get_setup_status() -> dict[str, Any]:
     }
 
 
-async def save_admin_credentials(username: str, password_hash: str) -> None:
-    await db.set_app_setting("admin_username", username.strip())
+async def save_admin_credentials(username: str, password_hash: str) -> dict:
+    """Persist the first owner account in the users table (and legacy settings)."""
+    clean_username = username.strip()
+    await db.set_app_setting("admin_username", clean_username)
     await db.set_app_setting("admin_password_hash", password_hash)
+
+    existing = await db.get_user_by_username(clean_username)
+    if existing:
+        updated = await db.update_user_password(
+            int(existing["id"]),
+            password_hash,
+            must_change_password=False,
+        )
+        await db.update_user(
+            int(existing["id"]),
+            role="super_admin",
+            is_active=True,
+            is_superadmin=True,
+            full_name=existing.get("full_name") or "DitakNet Owner",
+        )
+        return updated or existing
+
+    return await db.create_user(
+        username=clean_username,
+        password_hash=password_hash,
+        full_name="DitakNet Owner",
+        role="super_admin",
+        is_active=True,
+        is_superadmin=True,
+        must_change_password=False,
+        permissions=[],
+    )
 
 
 async def save_system_name(name: str) -> None:
@@ -118,15 +151,20 @@ async def get_network_plan() -> dict[str, str]:
     }
 
 
-async def save_setup_subnet(subnet: str) -> None:
+async def save_setup_subnet(subnet: str, *, vlan_id: str = "") -> None:
     await db.set_app_setting(SETUP_SUBNET_KEY, subnet.strip())
+    await db.set_app_setting(SETUP_VLAN_KEY, str(vlan_id or "").strip())
     from ditaknet.discovery.refresh import register_monitored_subnet
 
-    await register_monitored_subnet(subnet.strip())
+    await register_monitored_subnet(subnet.strip(), vlan_id=str(vlan_id or "").strip())
 
 
 async def get_setup_subnet() -> str:
     return await db.get_app_setting(SETUP_SUBNET_KEY, "") or ""
+
+
+async def get_setup_vlan() -> str:
+    return await db.get_app_setting(SETUP_VLAN_KEY, "") or ""
 
 
 async def save_setup_scan_id(scan_id: int) -> None:

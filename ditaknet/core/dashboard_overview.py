@@ -39,8 +39,14 @@ _DEVICE_TYPES = frozenset(
         "windows_server",
         "printer",
         "workstation",
+        "laptop",
+        "phone",
+        "tablet",
+        "smart_tv",
+        "iot",
         "ap",
         "nas",
+        "unknown",
     }
 )
 
@@ -109,8 +115,8 @@ def _discovered_label(device: dict[str, Any]) -> str:
     hostname = str(device.get("hostname") or "").strip()
     if hostname:
         return hostname
-    dtype = str(device.get("detected_type") or "unknown").replace("_", " ").strip()
-    return dtype.title() if dtype and dtype != "unknown" else "Discovered device"
+    ip = str(device.get("ip_address") or "").strip()
+    return ip or "Discovered device"
 
 
 def _dedupe_discovered_devices(devices: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -459,13 +465,16 @@ async def build_logical_topology_graph() -> dict[str, Any]:
                     "kind": _discovered_type(device),
                     "label": _discovered_label(device),
                     "ip": ip,
+                    "mac": str(device.get("mac_address") or "") or None,
+                    "vendor": str(device.get("vendor") or "") or None,
+                    "device_type": str(device.get("detected_type") or "unknown"),
                     "state": _inventory_state(device.get("device_state")),
                     "href": f"/discovery?tab=results&scan_id={device.get('last_scan_id')}",
                     "layer": 3,
                     "subnet_id": sid,
                     "discovered": True,
                     "confidence": confidence,
-                    "source": "scan",
+                    "source": str(device.get("discovery_source") or "scan"),
                 }
             )
             edges.append({"from": sid, "to": node_id, "state": "unknown", "discovered": True})

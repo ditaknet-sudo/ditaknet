@@ -1,27 +1,84 @@
 {% extends "base.html" %}
-{% block title %}New employee{% endblock %}
-{% block header %}New employee{% endblock %}
+{% block title %}{{ t('hr.employees.new') if t is defined else 'New employee' }}{% endblock %}
+{% block header %}{{ t('hr.employees.new') if t is defined else 'New employee' }}{% endblock %}
 {% block content %}
 <form method="post" action="/employees/create" class="vstack gap-3" style="max-width:560px">
-  <div><label class="form-label">Full name</label><input class="form-control" name="full_name" required></div>
-  <div class="row g-2">
-    <div class="col"><label class="form-label">Department</label><select class="form-select" name="department_id"><option value="">—</option>{% for d in departments %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select></div>
-    <div class="col"><label class="form-label">Group</label><select class="form-select" name="group_id"><option value="">—</option>{% for g in groups %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}</select></div>
+  <div>
+    <label class="form-label">{{ t('hr.employees.full_name') if t is defined else 'Full name' }}</label>
+    <input class="form-control" name="full_name" required>
   </div>
-  <div><label class="form-label">Default shift</label><select class="form-select" name="default_shift_id"><option value="">—</option>{% for s in shifts %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></div>
+
+  <div>
+    <label class="form-label">{{ t('hr.employees.work_mode') if t is defined else 'Work mode' }}</label>
+    <div class="d-flex flex-wrap gap-3">
+      <div class="form-check">
+        <input class="form-check-input" type="radio" name="work_mode" id="work-mode-onsite" value="onsite" checked>
+        <label class="form-check-label" for="work-mode-onsite">{{ t('hr.employees.work_mode.onsite') if t is defined else 'On-site' }}</label>
+      </div>
+      <div class="form-check">
+        <input class="form-check-input" type="radio" name="work_mode" id="work-mode-remote" value="remote">
+        <label class="form-check-label" for="work-mode-remote">{{ t('hr.employees.work_mode.remote') if t is defined else 'Remote' }}</label>
+      </div>
+    </div>
+    <div class="form-text" id="work-mode-hint">{{ t('hr.employees.work_mode.onsite_hint') if t is defined else 'On-site: presence is detected from linked office devices on the network.' }}</div>
+  </div>
+
   <div class="row g-2">
-    <div class="col"><label class="form-label">Position</label><input class="form-control" name="position"></div>
-    <div class="col"><label class="form-label">Employee code</label><input class="form-control" name="employee_code"></div>
+    <div class="col">
+      <label class="form-label">{{ t('hr.employees.department') if t is defined else 'Department' }}</label>
+      <select class="form-select" name="department_id"><option value="">—</option>{% for d in departments %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select>
+    </div>
+    <div class="col">
+      <label class="form-label">{{ t('hr.employees.group') if t is defined else 'Group' }}</label>
+      <select class="form-select" name="group_id"><option value="">—</option>{% for g in groups %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}</select>
+    </div>
+  </div>
+  <div>
+    <label class="form-label">{{ t('hr.employees.default_shift') if t is defined else 'Default shift' }}</label>
+    <select class="form-select" name="default_shift_id"><option value="">—</option>{% for s in shifts %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select>
   </div>
   <div class="row g-2">
-    <div class="col"><label class="form-label">Email</label><input class="form-control" name="email"></div>
-    <div class="col"><label class="form-label">Phone</label><input class="form-control" name="phone"></div>
+    <div class="col"><label class="form-label">{{ t('hr.employees.position') if t is defined else 'Position' }}</label><input class="form-control" name="position"></div>
+    <div class="col"><label class="form-label">{{ t('hr.employees.code') if t is defined else 'Employee code' }}</label><input class="form-control" name="employee_code"></div>
   </div>
   <div class="row g-2">
-    <div class="col"><label class="form-label">Employment status</label><select class="form-select" name="employment_status"><option value="active">active</option><option value="inactive">inactive</option><option value="suspended">suspended</option></select></div>
-    <div class="col"><label class="form-label">Hire date</label><input class="form-control" type="date" name="hire_date"></div>
+    <div class="col"><label class="form-label">{{ t('hr.employees.email') if t is defined else 'Email' }}</label><input class="form-control" name="email"></div>
+    <div class="col"><label class="form-label">{{ t('hr.employees.phone') if t is defined else 'Phone' }}</label><input class="form-control" name="phone"></div>
   </div>
-  <div><label class="form-label">Notes</label><textarea class="form-control" name="notes" rows="2"></textarea></div>
-  <button class="btn btn-primary" type="submit">Create</button>
+  <div class="row g-2">
+    <div class="col">
+      <label class="form-label">{{ t('hr.employees.employment_status') if t is defined else 'Employment status' }}</label>
+      <select class="form-select" name="employment_status">
+        <option value="active">active</option>
+        <option value="inactive">inactive</option>
+        <option value="suspended">suspended</option>
+      </select>
+    </div>
+    <div class="col">
+      <label class="form-label">{{ t('hr.employees.hire_date') if t is defined else 'Hire date' }}</label>
+      <input class="form-control" type="date" name="hire_date">
+    </div>
+  </div>
+  <div>
+    <label class="form-label">{{ t('hr.employees.notes') if t is defined else 'Notes' }}</label>
+    <textarea class="form-control" name="notes" rows="2"></textarea>
+  </div>
+  <button class="btn btn-primary" type="submit">{{ t('hr.employees.create') if t is defined else 'Create' }}</button>
 </form>
+<script>
+(function () {
+  var onsite = document.getElementById("work-mode-onsite");
+  var remote = document.getElementById("work-mode-remote");
+  var hint = document.getElementById("work-mode-hint");
+  if (!onsite || !remote || !hint) return;
+  var onsiteHint = {{ (t('hr.employees.work_mode.onsite_hint') if t is defined else 'On-site: presence is detected from linked office devices on the network.')|tojson }};
+  var remoteHint = {{ (t('hr.employees.work_mode.remote_hint') if t is defined else 'Remote: link a company device for automatic presence, or use the App check-in link if no device is available.')|tojson }};
+  function sync() {
+    hint.textContent = remote.checked ? remoteHint : onsiteHint;
+  }
+  onsite.addEventListener("change", sync);
+  remote.addEventListener("change", sync);
+  sync();
+})();
+</script>
 {% endblock %}

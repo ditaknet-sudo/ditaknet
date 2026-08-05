@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from ditaknet import database as db
@@ -28,7 +30,10 @@ async def create_database_backup(
     except Exception:
         payload = {}
     try:
-        backup = create_backup(payload.get("filename") if isinstance(payload, dict) else None)
+        backup = await asyncio.to_thread(
+            create_backup,
+            payload.get("filename") if isinstance(payload, dict) else None,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     except FileNotFoundError as exc:

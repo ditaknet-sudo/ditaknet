@@ -29,7 +29,7 @@ def _ctx(request: Request, **extra):
     role = user.role if user else "viewer"
     base = {
         "lang": lang,
-        "t": lambda k, **kw: translate(k, lang, **kw),
+        "t": (lambda k, *a, **kw: (lambda _t: (a[0] if a and (_t == k or not _t) else _t))(translate(k, lang, **kw))),
         "hr_role": role,
         "can_manage_employees": has_hr_permission(role, "hr.manage_employees"),
         "can_edit_attendance": has_hr_permission(role, "hr.edit_attendance"),
@@ -294,16 +294,38 @@ async def departments_list(request: Request, user: str = Depends(get_current_use
     auth = await _session_user(request)
     if not has_hr_permission(auth.role, "hr.view"):
         return _no_permission(request)
-    return render_template(request, "hr/departments.html", _ctx(request, departments=await hr.list_departments()))
+    return render_template(
+        request,
+        "hr/departments.html",
+        _ctx(
+            request,
+            departments=await hr.list_departments(),
+            can_manage_departments=has_hr_permission(auth.role, "hr.manage_departments"),
+            error="",
+            open_create_modal=False,
+        ),
+    )
 
 
 @router.get("/departments/create", response_class=HTMLResponse)
 async def department_create_get(request: Request, user: str = Depends(get_current_user)):
     if not await _licensed():
         return await _locked(request)
-    if not has_hr_permission((await _session_user(request)).role, "hr.manage_departments"):
+    auth = await _session_user(request)
+    if not has_hr_permission(auth.role, "hr.manage_departments"):
         return _no_permission(request)
-    return render_template(request, "hr/department_form.html", _ctx(request, department=None, error=""))
+    # Keep create on the list page (modal), not a separate form page.
+    return render_template(
+        request,
+        "hr/departments.html",
+        _ctx(
+            request,
+            departments=await hr.list_departments(),
+            can_manage_departments=True,
+            error="",
+            open_create_modal=True,
+        ),
+    )
 
 
 @router.post("/departments/create")
@@ -319,7 +341,26 @@ async def department_create_post(
     auth = await _session_user(request)
     if not has_hr_permission(auth.role, "hr.manage_departments"):
         return _no_permission(request)
-    await hr.create_department(name=name, description=description, manager_user_id=manager_user_id, actor=auth.username)
+    try:
+        await hr.create_department(
+            name=name,
+            description=description,
+            manager_user_id=manager_user_id,
+            actor=auth.username,
+        )
+    except Exception as exc:
+        return render_template(
+            request,
+            "hr/departments.html",
+            _ctx(
+                request,
+                departments=await hr.list_departments(),
+                can_manage_departments=True,
+                error=str(exc),
+                open_create_modal=True,
+            ),
+            status_code=400,
+        )
     return RedirectResponse(url="/departments", status_code=303)
 
 
@@ -382,7 +423,17 @@ async def shifts_list(request: Request, user: str = Depends(get_current_user)):
     auth = await _session_user(request)
     if not has_hr_permission(auth.role, "hr.view"):
         return _no_permission(request)
-    return render_template(request, "hr/shifts.html", _ctx(request, shifts=await hr.list_shifts()))
+    return render_template(
+        request,
+        "hr/shifts.html",
+        _ctx(
+            request,
+            shifts=await hr.list_shifts(),
+            can_manage_shifts=has_hr_permission(auth.role, "hr.manage_shifts"),
+            error="",
+            open_create_modal=False,
+        ),
+    )
 
 
 @router.get("/shifts/create", response_class=HTMLResponse)
@@ -392,7 +443,17 @@ async def shift_create_get(request: Request, user: str = Depends(get_current_use
     auth = await _session_user(request)
     if not has_hr_permission(auth.role, "hr.manage_shifts"):
         return _no_permission(request)
-    return render_template(request, "hr/shift_form.html", _ctx(request, shift=None, error=""))
+    return render_template(
+        request,
+        "hr/shifts.html",
+        _ctx(
+            request,
+            shifts=await hr.list_shifts(),
+            can_manage_shifts=True,
+            error="",
+            open_create_modal=True,
+        ),
+    )
 
 
 @router.post("/shifts/create")
@@ -414,18 +475,32 @@ async def shift_create_post(
     auth = await _session_user(request)
     if not has_hr_permission(auth.role, "hr.manage_shifts"):
         return _no_permission(request)
-    await hr.create_shift(
-        name=name,
-        start_time=start_time,
-        end_time=end_time,
-        timezone=timezone,
-        break_minutes=break_minutes,
-        grace_late_minutes=grace_late_minutes,
-        grace_leave_early_minutes=grace_leave_early_minutes,
-        expected_work_minutes=expected_work_minutes,
-        is_overnight=bool(is_overnight),
-        actor=auth.username,
-    )
+    try:
+        await hr.create_shift(
+            name=name,
+            start_time=start_time,
+            end_time=end_time,
+            timezone=timezone,
+            break_minutes=break_minutes,
+            grace_late_minutes=grace_late_minutes,
+            grace_leave_early_minutes=grace_leave_early_minutes,
+            expected_work_minutes=expected_work_minutes,
+            is_overnight=bool(is_overnight),
+            actor=auth.username,
+        )
+    except Exception as exc:
+        return render_template(
+            request,
+            "hr/shifts.html",
+            _ctx(
+                request,
+                shifts=await hr.list_shifts(),
+                can_manage_shifts=True,
+                error=str(exc),
+                open_create_modal=True,
+            ),
+            status_code=400,
+        )
     return RedirectResponse(url="/shifts", status_code=303)
 
 
@@ -436,6 +511,7 @@ async def employees_list_hr(
     department_id: str = Query(""),
     group_id: str = Query(""),
     employment_status: str = Query(""),
+    work_mode: str = Query(""),
     user: str = Depends(get_current_user),
 ):
     if not await _licensed():
@@ -449,6 +525,7 @@ async def employees_list_hr(
         department_id=int(department_id) if department_id else None,
         group_id=int(group_id) if group_id else None,
         employment_status=employment_status,
+        work_mode=work_mode,
         department_ids=scope,
     )
     return render_template(
@@ -459,7 +536,13 @@ async def employees_list_hr(
             employees=employees,
             departments=await hr.list_departments(active_only=True),
             groups=await hr.list_employee_groups(active_only=True),
-            filters={"search": search, "department_id": department_id, "group_id": group_id, "employment_status": employment_status},
+            filters={
+                "search": search,
+                "department_id": department_id,
+                "group_id": group_id,
+                "employment_status": employment_status,
+                "work_mode": work_mode,
+            },
         ),
     )
 
@@ -499,6 +582,7 @@ async def employee_create_post_hr(
     employment_status: str = Form("active"),
     hire_date: str = Form(""),
     notes: str = Form(""),
+    work_mode: str = Form("onsite"),
     user: str = Depends(get_current_user),
 ):
     if not await _licensed():
@@ -518,6 +602,7 @@ async def employee_create_post_hr(
         employment_status=employment_status,
         hire_date=hire_date,
         notes=notes,
+        work_mode=work_mode,
         actor=auth.username,
     )
     return RedirectResponse(url=f"/employees/{employee['id']}", status_code=303)

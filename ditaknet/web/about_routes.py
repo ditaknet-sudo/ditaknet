@@ -14,7 +14,7 @@ router = APIRouter(include_in_schema=False)
 
 def _ctx(request: Request, **extra):
     lang = request.session.get("lang", "en")
-    base = {"lang": lang, "t": lambda k, **kw: translate(k, lang, **kw)}
+    base = {"lang": lang, "t": (lambda k, *a, **kw: (lambda _t: (a[0] if a and (_t == k or not _t) else _t))(translate(k, lang, **kw)))}
     base.update(extra)
     return base
 
@@ -32,10 +32,14 @@ async def _about_context(request: Request, tab: str = "about"):
             info.get(k)
             for k in (
                 "support_email",
+                "info_email",
                 "support_phone",
                 "support_telegram",
                 "support_url",
+                "contact_url",
                 "documentation_url",
+                "demo_url",
+                "community_url",
             )
         ),
     )

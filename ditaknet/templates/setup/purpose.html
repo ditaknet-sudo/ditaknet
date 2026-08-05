@@ -14,10 +14,42 @@
       <div class="flex-grow-1 min-w-0">
         <strong>{{ t(uc.title_key) }}</strong>
         <div class="small text-muted mt-1">{{ t(uc.description_key) }}</div>
+        
+        {% if uc.id == 'professional_it' %}
+        <div id="full-options" class="mt-3 p-3 border rounded bg-white" style="display: none;">
+          <p class="small mb-2 fw-bold text-dark">{{ t('setup.purpose.full_options', 'Enable / Disable Features') }}</p>
+          <div class="form-check form-switch mb-2">
+            <input class="form-check-input" type="checkbox" id="feature_discovery" name="features" value="discovery" checked>
+            <label class="form-check-label small" for="feature_discovery">{{ t('license.module.discovery', 'Network Discovery') }}</label>
+          </div>
+          <div class="form-check form-switch mb-2">
+            <input class="form-check-input" type="checkbox" id="feature_attendance" name="features" value="attendance" checked>
+            <label class="form-check-label small" for="feature_attendance">{{ t('license.module.attendance', 'Employee Attendance') }}</label>
+          </div>
+          <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" id="feature_multi_office" name="features" value="multi_office" checked>
+            <label class="form-check-label small" for="feature_multi_office">{{ t('license.module.multi_office', 'Multi-Office / Branches') }}</label>
+          </div>
+        </div>
+        {% endif %}
       </div>
     </label>
     {% endfor %}
   </div>
+
+  <script>
+    function updateFullOptions() {
+      const selected = document.querySelector('input[name="use_case"]:checked');
+      const options = document.getElementById('full-options');
+      if (options) {
+        options.style.display = (selected && selected.value === 'professional_it') ? 'block' : 'none';
+      }
+    }
+    document.addEventListener('DOMContentLoaded', updateFullOptions);
+    document.querySelectorAll('input[name="use_case"]').forEach(el => {
+      el.addEventListener('change', updateFullOptions);
+    });
+  </script>
 
   <button class="btn btn-primary w-100">{{ t('setup.continue') }}</button>
 </form>

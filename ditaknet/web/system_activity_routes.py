@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from ditaknet.api.system_logs import _serialize_log
 from ditaknet.core.health_dashboard import build_health_dashboard
@@ -17,11 +17,19 @@ router = APIRouter(include_in_schema=False, dependencies=[Depends(verify_web_csr
 HEALTH_ASSET_BUILD = "20260712a"
 
 
+@router.get("/system/health")
+async def legacy_server_health_redirect(
+    _user: str = Depends(require_web_permissions("system.activity.view")),
+):
+    """Keep old bookmarks and dashboard links away from the global 404 page."""
+    return RedirectResponse(url="/system/activity", status_code=303)
+
+
 def _ctx(request: Request, **extra):
     lang = request.session.get("lang", "en")
     return {
         "lang": lang,
-        "t": lambda k, **kw: translate(k, lang, **kw),
+        "t": (lambda k, *a, **kw: (lambda _t: (a[0] if a and (_t == k or not _t) else _t))(translate(k, lang, **kw))),
         **extra,
     }
 

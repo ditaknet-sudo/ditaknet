@@ -20,7 +20,10 @@ def _enabled(value: Any) -> bool:
 
 def feature_flags_from_license(status: dict[str, Any] | None) -> dict[str, bool]:
     """Build stable feature flags from the current license status."""
-    status = status or {}
+    if not status:
+        from ditaknet.core.licensing import _entitlement_payload
+        status = _entitlement_payload()
+        
     employee_attendance = _enabled(status.get("employee_presence_enabled"))
     multi_office = employee_attendance and _enabled(status.get("multi_office_enabled"))
     reports = str(status.get("reports_enabled") or "").lower()
@@ -87,6 +90,7 @@ def _corporate_routes() -> set[str]:
         "/attendance",
         "/attendance/reports/monthly",
         "/attendance/settings",
+        "/offices",
     }
 
 
@@ -197,15 +201,6 @@ def web_navigation(status: dict[str, Any] | None, role: str) -> dict[str, Any]:
                     "hr_permission": "hr.view",
                 },
                 {
-                    "route": "/attendance",
-                    "match": "/attendance",
-                    "exact_paths": ["/attendance"],
-                    "icon": "bi-calendar-check",
-                    "label_key": "nav.attendance",
-                    "feature": "employee_attendance_enabled",
-                    "hr_permission": "hr.view_attendance",
-                },
-                {
                     "route": "/departments",
                     "match": "/departments",
                     "icon": "bi-building",
@@ -230,28 +225,29 @@ def web_navigation(status: dict[str, Any] | None, role: str) -> dict[str, Any]:
                     "hr_permission": "hr.view",
                 },
                 {
+                    "route": "/offices",
+                    "match": "/offices",
+                    "icon": "bi-buildings",
+                    "label_key": "nav.offices_branches",
+                    "feature": "multi_office_enabled",
+                    "office_permission": "offices.view",
+                },
+                {
+                    "route": "/attendance",
+                    "match": "/attendance",
+                    "exact_paths": ["/attendance"],
+                    "icon": "bi-calendar-check",
+                    "label_key": "nav.attendance",
+                    "feature": "employee_attendance_enabled",
+                    "hr_permission": "hr.view_attendance",
+                },
+                {
                     "route": "/attendance/reports/monthly",
                     "match": "/attendance/reports",
                     "icon": "bi-file-earmark-bar-graph",
                     "label_key": "nav.attendance_reports",
                     "feature": "monthly_work_hours_enabled",
                     "hr_permission": "hr.view_attendance",
-                },
-            ],
-            flags,
-            role,
-        ),
-        _section(
-            "multi_office",
-            "nav.multi_office",
-            [
-                {
-                    "route": "/offices",
-                    "match": "/offices",
-                    "icon": "bi-geo-alt",
-                    "label_key": "nav.offices_branches",
-                    "feature": "multi_office_enabled",
-                    "office_permission": "offices.view",
                 },
             ],
             flags,

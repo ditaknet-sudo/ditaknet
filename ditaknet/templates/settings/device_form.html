@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}{% if device %}{{ t('settings.devices.edit') }}{% else %}{{ t('settings.devices.add') }}{% endif %}{% endblock %}
+{% block header %}{% if device %}{{ t('settings.devices.edit') }}{% else %}{{ t('settings.devices.add') }}{% endif %}{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+  {% include "settings/_sidebar.html" %}
+  <div class="col-md-9">
+    {% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
+    <form method="post" action="{% if device %}/settings/devices/{{ device.id }}/edit{% else %}/settings/devices/new{% endif %}" class="card border-0 shadow-sm">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="card-body">
+        <div class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label">{{ t('settings.devices.name') }}</label>
+            <input class="form-control" name="name" required value="{{ device.name if device else '' }}">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">{{ t('settings.devices.host') }}</label>
+            <input class="form-control" name="host" placeholder="192.168.1.50 or device.local" value="{{ device.host if device else '' }}">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label">{{ t('settings.devices.transport') }}</label>
+            <select class="form-select" name="transport">
+              {% for item in transports %}
+              <option value="{{ item }}" {% if device and device.transport == item %}selected{% elif not device and item == 'http' %}selected{% endif %}>{{ item|upper }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label">{{ t('settings.devices.port') }}</label>
+            <input class="form-control" type="number" name="listen_port" min="0" max="65535" value="{{ device.listen_port if device else 0 }}">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label">{{ t('settings.devices.device_id') }}</label>
+            <input class="form-control" name="external_device_id" value="{{ device.external_device_id if device else '' }}">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label">{{ t('settings.devices.auth_secret') }}</label>
+            <input class="form-control" name="auth_secret" type="password" autocomplete="new-password" value="{{ device.auth_secret if device else '' }}">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">{{ t('settings.devices.company') }}</label>
+            <input class="form-control" name="company" value="{{ device.company if device else '' }}">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">{{ t('settings.devices.office') }}</label>
+            <select class="form-select" name="office_id">
+              <option value="">—</option>
+              {% for office in offices %}
+              <option value="{{ office.id }}" {% if device and device.office_id == office.id %}selected{% endif %}>{{ office.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">{{ t('settings.devices.model') }}</label>
+            <input class="form-control" name="device_model" value="{{ device.device_model if device else '' }}">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">{{ t('settings.devices.adapter') }}</label>
+            <select class="form-select" name="adapter_key">
+              {% for adapter in adapters %}
+              <option value="{{ adapter.key }}" {% if device and device.adapter_key == adapter.key %}selected{% elif not device and adapter.key == 'generic_http' %}selected{% endif %}>{{ adapter.label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">{{ t('settings.devices.mode') }}</label>
+            <select class="form-select" name="mode">
+              {% for item in modes %}
+              <option value="{{ item }}" {% if device and device.mode == item %}selected{% elif not device and item == 'push' %}selected{% endif %}>{{ item }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">{{ t('settings.devices.timeout') }}</label>
+            <input class="form-control" type="number" name="connection_timeout_seconds" min="1" value="{{ device.connection_timeout_seconds if device else 5 }}">
+          </div>
+          <div class="col-md-2">
+            <label class="form-label">{{ t('settings.devices.retry') }}</label>
+            <input class="form-control" type="number" name="retry_interval_seconds" min="1" value="{{ device.retry_interval_seconds if device else 30 }}">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label">{{ t('settings.devices.timezone') }}</label>
+            <input class="form-control" name="timezone" value="{{ device.timezone if device else 'UTC' }}">
+          </div>
+          <div class="col-md-8">
+            <div class="form-check mt-4">
+              <input class="form-check-input" type="checkbox" name="enabled" id="enabled" {% if not device or device.enabled %}checked{% endif %}>
+              <label class="form-check-label" for="enabled">{{ t('settings.devices.enable') }}</label>
+            </div>
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" name="raw_packet_capture" id="raw_packet_capture" {% if device and device.raw_packet_capture %}checked{% endif %}>
+              <label class="form-check-label" for="raw_packet_capture">{{ t('settings.devices.raw_capture') }}</label>
+            </div>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">{{ t('settings.devices.event_mapping') }}</label>
+            <textarea class="form-control font-monospace" name="event_mapping_json" rows="3" placeholder='{"0":"check_in","1":"check_out"}'>{{ device.event_mapping_json if device else '{"0":"check_in","1":"check_out"}' }}</textarea>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">{{ t('settings.devices.auth_mapping') }}</label>
+            <textarea class="form-control font-monospace" name="auth_type_mapping_json" rows="3" placeholder='{"1":"fingerprint","2":"card","15":"face"}'>{{ device.auth_type_mapping_json if device else '{"1":"fingerprint","2":"card","3":"password","15":"face"}' }}</textarea>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">{{ t('settings.devices.employee_mapping') }}</label>
+            <textarea class="form-control font-monospace" name="employee_id_mapping_json" rows="3" placeholder='{"1001":"EMP-1001"}'>{{ device.employee_id_mapping_json if device else '{}' }}</textarea>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">{{ t('settings.devices.custom_fields') }}</label>
+            <textarea class="form-control font-monospace" name="custom_field_mapping_json" rows="3" placeholder='{"employee":"pin","event":"status","auth":"verify","time":"time"}'>{{ device.custom_field_mapping_json if device else '{}' }}</textarea>
+          </div>
+          <div class="col-12">
+            <label class="form-label">{{ t('settings.devices.ip_whitelist') }}</label>
+            <textarea class="form-control font-monospace" name="ip_whitelist_json" rows="2" placeholder='["192.168.1.50","10.0.0.*"]'>{{ device.ip_whitelist_json if device else '[]' }}</textarea>
+          </div>
+        </div>
+      </div>
+      <div class="card-footer bg-transparent d-flex gap-2">
+        <button class="btn btn-primary" type="submit">{{ t('settings.devices.save') }}</button>
+        <a class="btn btn-light" href="/settings/devices">{{ t('settings.devices.cancel') }}</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

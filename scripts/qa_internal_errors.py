@@ -41,7 +41,7 @@ APIS = [
     "/api/system/activity/summary",
     "/api/system/activity/jobs",
     "/api/system/activity/events",
-    "/api/system/logs",
+    "/api/system/logs/list",
     "/api/discovery/networks",
     "/api/discovery/settings",
     "/api/license/status",

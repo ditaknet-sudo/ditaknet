@@ -48,6 +48,17 @@ async def factory_reset_to_setup(
     except Exception as exc:
         logger.warning("Pre-reset audit log failed: {}", exc)
 
+    scheduler = None
+    try:
+        from ditaknet.api.deps import get_scheduler
+        from ditaknet.discovery.scheduler import discovery_scheduler
+
+        scheduler = get_scheduler()
+        await discovery_scheduler.shutdown()
+        await scheduler.stop()
+    except RuntimeError as exc:
+        logger.debug("No active scheduler to stop before reset: {}", exc)
+
     db_path = db.get_db_path()
 
     await db.close_db()
@@ -68,10 +79,11 @@ async def factory_reset_to_setup(
     await license_service.ensure_default_license()
 
     try:
-        from ditaknet.api.deps import get_alert_engine, get_scheduler
+        from ditaknet.api.deps import get_alert_engine
 
         get_alert_engine().clear_runtime_state()
-        await get_scheduler().reload_services()
+        if scheduler is not None:
+            await scheduler.reload_services()
     except RuntimeError as exc:
         logger.debug("Skipping engine reload after reset: {}", exc)
 

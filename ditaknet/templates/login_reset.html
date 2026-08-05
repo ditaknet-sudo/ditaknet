@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="{{ lang|default('en') }}" data-theme="light" data-bs-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ brand_display }} — {{ t('login.reset_password') }}</title>
+  <script>
+  (function(){try{var k='ditaknet.theme.v1',raw=localStorage.getItem(k),p=raw?JSON.parse(raw):{mode:'system'},m=(p&&p.mode)||'system',t='light';if(m==='dark')t='dark';else if(m==='light')t='light';else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)t='dark';document.documentElement.setAttribute('data-theme',t);document.documentElement.setAttribute('data-bs-theme',t);}catch(e){}})();
+  </script>
+  <link rel="icon" type="image/png" href="/static/img/favicon.png">
+  {% set asset_v = static_asset_build if static_asset_build is defined else (app_version if app_version is defined else '1') %}
+  <link href="/static/vendor/bootstrap/bootstrap.min.css?v={{ asset_v }}" rel="stylesheet">
+  <link href="/static/vendor/bootstrap-icons/bootstrap-icons.min.css?v={{ asset_v }}" rel="stylesheet">
+  <link href="/static/css/theme.css?v={{ asset_v }}" rel="stylesheet">
+  <link href="/static/css/app.css?v={{ asset_v }}" rel="stylesheet">
+</head>
+<body class="login-page">
+  <div class="login-shell">
+    <section class="login-form-panel" style="margin:auto;max-width:480px;width:100%">
+      <div class="login-card">
+        <h2 class="login-card-title">{{ t('login.reset_password') }}</h2>
+        <p class="login-card-subtitle">{{ t('login.reset_help') }}</p>
+        {% if error %}
+        <div class="alert alert-danger">{{ error }}</div>
+        {% endif %}
+        <form method="post" action="/login/reset">
+          <input type="hidden" name="login_csrf" value="{{ login_csrf }}">
+          <div class="mb-3">
+            <label class="form-label" for="username">{{ t('login.username') }}</label>
+            <select class="form-select" id="username" name="username" required>
+              {% for account in accounts %}
+              <option value="{{ account.username }}" {% if selected_username == account.username %}selected{% endif %}>
+                {{ account.username }}{% if account.is_superadmin or account.role in ['admin', 'super_admin'] %} (admin){% endif %}
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="code">{{ t('login.recovery_code') }}</label>
+            <input class="form-control" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="password">{{ t('login.new_password') }}</label>
+            <input class="form-control" id="password" name="password" type="password" required autocomplete="new-password">
+          </div>
+          <div class="mb-4">
+            <label class="form-label" for="password_confirm">{{ t('login.confirm_password') }}</label>
+            <input class="form-control" id="password_confirm" name="password_confirm" type="password" required autocomplete="new-password">
+          </div>
+          <button class="btn btn-primary w-100" type="submit">{{ t('login.update_password') }}</button>
+        </form>
+        <a class="btn btn-link w-100 mt-3" href="/login/forgot">{{ t('login.resend_code') }}</a>
+        <a class="btn btn-link w-100" href="/login">{{ t('login.back_to_sign_in') }}</a>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

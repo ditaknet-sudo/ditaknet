@@ -1,16 +1,203 @@
 {% extends "base.html" %}
 {% block title %}{{ t('shifts') }}{% endblock %}
 {% block header %}{{ t('shifts') }}{% endblock %}
-{% block actions %}<a class="btn btn-primary btn-sm" href="/shifts/create">Add shift</a>{% endblock %}
+{% block actions %}
+{% if can_manage_shifts %}
+<button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#createShiftModal">
+  <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>{{ t('hr.shifts.add') if t is defined else 'Add shift' }}
+</button>
+{% endif %}
+{% endblock %}
 {% block content %}
-<table class="table table-sm">
-  <thead><tr><th>Name</th><th>Hours</th><th>Expected</th><th>Overnight</th></tr></thead>
-  <tbody>
-  {% for s in shifts %}
-    <tr><td>{{ s.name }}</td><td>{{ s.start_time }} – {{ s.end_time }}</td><td>{{ s.expected_work_minutes }} min</td><td>{{ 'Yes' if s.is_overnight else 'No' }}</td></tr>
-  {% else %}
-    <tr><td colspan="4" class="text-muted text-center">No shifts yet.</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
+{% if error %}
+<div class="alert alert-danger">{{ error }}</div>
+{% endif %}
+
+<div class="table-responsive">
+  <table class="table table-sm align-middle mb-0">
+    <thead>
+      <tr>
+        <th>{{ t('hr.shifts.name') if t is defined else 'Name' }}</th>
+        <th>{{ t('hr.shifts.hours') if t is defined else 'Hours' }}</th>
+        <th>{{ t('hr.shifts.expected') if t is defined else 'Expected' }}</th>
+        <th>{{ t('hr.shifts.overnight') if t is defined else 'Overnight' }}</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for s in shifts %}
+      <tr>
+        <td class="fw-semibold">{{ s.name }}</td>
+        <td class="font-monospace">{{ s.start_time }} – {{ s.end_time }}</td>
+        <td>{{ s.expected_work_minutes }} {{ t('hr.shifts.min') if t is defined else 'min' }}</td>
+        <td>
+          {% if s.is_overnight %}
+          <span class="badge bg-info text-dark">{{ t('about.yes') if t is defined else 'Yes' }}</span>
+          {% else %}
+          <span class="badge bg-secondary">{{ t('about.no') if t is defined else 'No' }}</span>
+          {% endif %}
+        </td>
+      </tr>
+    {% else %}
+      <tr>
+        <td colspan="4" class="text-muted text-center py-4">
+          {{ t('hr.shifts.empty') if t is defined else 'No shifts yet.' }}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if can_manage_shifts %}
+<div class="modal fade" id="createShiftModal" tabindex="-1" aria-labelledby="createShiftModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content">
+      <form method="post" action="/shifts/create" id="createShiftForm">
+        <div class="modal-header">
+          <h5 class="modal-title" id="createShiftModalLabel">{{ t('hr.shifts.new') if t is defined else 'New shift' }}</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ t('common.close') if t is defined else 'Close' }}"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-3">
+            <label class="form-label" for="shift-name">{{ t('hr.shifts.name') if t is defined else 'Name' }}</label>
+            <input class="form-control" id="shift-name" name="name" required maxlength="120" autofocus placeholder="Day shift">
+          </div>
+          <div class="row g-3 mb-3">
+            <div class="col-md-6">
+              <label class="form-label" for="shift-start">{{ t('hr.shifts.start') if t is defined else 'Start' }}</label>
+              <input class="form-control" type="time" id="shift-start" name="start_time" value="09:00" required step="60">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label" for="shift-end">{{ t('hr.shifts.end') if t is defined else 'End' }}</label>
+              <input class="form-control" type="time" id="shift-end" name="end_time" value="18:00" required step="60">
+            </div>
+          </div>
+          <p class="small text-muted mb-3">{{ t('hr.shifts.time_hint') if t is defined else 'Use the browser time picker. Expected minutes update automatically from start, end, and break.' }}</p>
+          <div class="mb-3">
+            <label class="form-label" for="shift-timezone">{{ t('hr.shifts.timezone') if t is defined else 'Timezone' }}</label>
+            <select class="form-select" id="shift-timezone" name="timezone">
+              <option value="UTC">UTC</option>
+              <option value="Asia/Yerevan">Asia/Yerevan</option>
+              <option value="Europe/Moscow">Europe/Moscow</option>
+              <option value="Europe/Berlin">Europe/Berlin</option>
+              <option value="America/New_York">America/New_York</option>
+            </select>
+          </div>
+          <div class="row g-3 mb-3">
+            <div class="col-md-4">
+              <label class="form-label" for="shift-break">{{ t('hr.shifts.break') if t is defined else 'Break (min)' }}</label>
+              <input class="form-control" type="number" id="shift-break" name="break_minutes" value="0" min="0" max="720">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label" for="shift-late">{{ t('hr.shifts.late_grace') if t is defined else 'Late grace' }}</label>
+              <input class="form-control" type="number" id="shift-late" name="grace_late_minutes" value="10" min="0" max="240">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label" for="shift-early">{{ t('hr.shifts.early_grace') if t is defined else 'Early grace' }}</label>
+              <input class="form-control" type="number" id="shift-early" name="grace_leave_early_minutes" value="10" min="0" max="240">
+            </div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="shift-expected">{{ t('hr.shifts.expected_minutes') if t is defined else 'Expected work minutes' }}</label>
+            <input class="form-control" type="number" id="shift-expected" name="expected_work_minutes" value="480" min="1" max="1440" readonly>
+            <div class="form-text" id="shift-expected-hint"></div>
+          </div>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="shift-overnight" name="is_overnight" value="1">
+            <label class="form-check-label" for="shift-overnight">{{ t('hr.shifts.overnight') if t is defined else 'Overnight shift' }}</label>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ t('common.close') if t is defined else 'Close' }}</button>
+          <button class="btn btn-primary" type="submit">{{ t('hr.shifts.create') if t is defined else 'Create' }}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  function toMinutes(value) {
+    if (!value || value.indexOf(":") < 0) return null;
+    var parts = value.split(":");
+    var h = Number(parts[0]);
+    var m = Number(parts[1]);
+    if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+    return h * 60 + m;
+  }
+
+  function recalc() {
+    var startEl = document.getElementById("shift-start");
+    var endEl = document.getElementById("shift-end");
+    var breakEl = document.getElementById("shift-break");
+    var overnightEl = document.getElementById("shift-overnight");
+    var expectedEl = document.getElementById("shift-expected");
+    var hintEl = document.getElementById("shift-expected-hint");
+    if (!startEl || !endEl || !expectedEl) return;
+
+    var start = toMinutes(startEl.value);
+    var end = toMinutes(endEl.value);
+    var brk = Number(breakEl && breakEl.value || 0);
+    if (start === null || end === null) return;
+
+    var overnight = end <= start;
+    if (overnightEl) {
+      overnightEl.checked = overnight;
+    }
+
+    var duration = overnight ? (end + 24 * 60 - start) : (end - start);
+    var expected = Math.max(0, duration - (Number.isFinite(brk) ? brk : 0));
+    expectedEl.value = String(expected);
+    if (hintEl) {
+      var hours = Math.floor(expected / 60);
+      var mins = expected % 60;
+      hintEl.textContent = hours + "h " + mins + "m" + (overnight ? " (overnight)" : "");
+    }
+  }
+
+  function detectTimezone() {
+    var select = document.getElementById("shift-timezone");
+    if (!select) return;
+    try {
+      var tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (!tz) return;
+      var found = false;
+      Array.prototype.forEach.call(select.options, function (opt) {
+        if (opt.value === tz) {
+          opt.selected = true;
+          found = true;
+        }
+      });
+      if (!found) {
+        var option = document.createElement("option");
+        option.value = tz;
+        option.textContent = tz;
+        option.selected = true;
+        select.appendChild(option);
+      }
+    } catch (e) {}
+  }
+
+  function bind() {
+    ["shift-start", "shift-end", "shift-break", "shift-overnight"].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.addEventListener("input", recalc);
+      if (el) el.addEventListener("change", recalc);
+    });
+    detectTimezone();
+    recalc();
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    bind();
+    {% if open_create_modal %}
+    var modalEl = document.getElementById("createShiftModal");
+    if (modalEl && window.bootstrap) {
+      bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+    {% endif %}
+  });
+})();
+</script>
+{% endif %}
 {% endblock %}

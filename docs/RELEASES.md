@@ -4,7 +4,9 @@
 
 | GitHub tag | GHCR image | Status |
 | --- | --- | --- |
-| `v2.0.2` | `ghcr.io/ditaknet-sudo/ditaknet:2.0.2` | Release target; it becomes supported only after the tag, image, attestations, GitHub Release, and signed feed are all public and verified |
+| `v2.0.4` | `ghcr.io/ditaknet-sudo/ditaknet:2.0.4` | Current release candidate; supported only after the tag, image, attestations, GitHub Release, and signed feed are all public and verified |
+| `v2.0.3` | `ghcr.io/ditaknet-sudo/ditaknet:2.0.3` | Previous exact release |
+| `v2.0.2` | `ghcr.io/ditaknet-sudo/ditaknet:2.0.2` | Earlier hardened multi-arch release |
 | `v2.0.1` | `ghcr.io/ditaknet-sudo/ditaknet:2.0.1` | Git tag and legacy amd64 image exist; GitHub Release page is not published |
 | `v2.0.0` | `ghcr.io/ditaknet-sudo/ditaknet:2.0.0` | Previous legacy image |
 | stable alias | `ghcr.io/ditaknet-sudo/ditaknet:latest` | Custom App convenience pointer; promoted only to the exact digest in the signed stable feed, never used as release evidence |

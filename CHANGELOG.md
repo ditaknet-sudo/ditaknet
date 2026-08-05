@@ -10,6 +10,48 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 No changes yet.
 
+## [2.0.4] - 2026-08-05
+
+### Added
+
+- Device Integration Server (`/settings/devices`) with pluggable adapters
+  (Generic HTTP/TCP/UDP, ZKTeco Push, Custom Protocol, Raw Capture), unified
+  attendance events, push ingest API, and persistent device logs/events in the
+  SQLite data volume.
+- Deep local discovery pipeline: ARP/MAC/vendor, hostname sources, service
+  fingerprinting, evidence-based device-type classifier, Docker ARP diagnostics,
+  and structured discovery results (no fabricated MACs).
+- Telegram OTP password recovery for DB-backed users; remote employee app
+  check-in links and events; employee `work_mode` (onsite/remote).
+- Telegram settings form for bot token / chat ID with save, clear, and live
+  notifier refresh.
+- Fixed desktop sidebar positioning so the full navigation stays visible while
+  page content scrolls.
+
+### Fixed
+
+- Restored the web login route and corrected the stale dashboard Status link,
+  including a compatibility redirect for `/system/health`.
+- Prevented discovery scans from leaking timed-out ping processes, blocking the
+  event loop with ARP commands, overlapping, or expanding oversized subnets in
+  memory.
+- Drained discovery work during shutdown and factory reset before closing or
+  replacing SQLite state.
+- Moved blocking backup snapshots off the web event loop and added SQLite busy
+  timeouts for transient writer contention.
+- Kept malformed legacy service jobs from stopping scheduler startup.
+- Returned a controlled 503 response when the setup gate cannot read database
+  state instead of allowing requests into a partially initialized application.
+
+### Changed
+
+- Limited discovery scans to 4096 hosts by default through
+  `DISCOVERY_MAX_HOSTS_PER_SCAN`.
+- Increased Docker shutdown grace time to 30 seconds and health-check startup
+  allowance to 60 seconds.
+- Pinned Docker and TrueNAS deployment examples to the exact 2.0.4 release tag.
+- Documented Docker / TrueNAS as the only supported production install paths.
+
 ## [2.0.3] - 2026-07-27
 
 ### Changed

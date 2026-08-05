@@ -33,16 +33,32 @@ def detect_deployment_mode() -> str:
     return "Unknown"
 
 
-def _support_contact_fields() -> dict[str, str]:
+def localize_public_url(url: str, lang: str) -> str:
+    """Swap /en|/hy|/ru path segment on ditaknet.com URLs for the UI language."""
+    value = (url or "").strip()
+    if not value or "ditaknet.com" not in value.lower():
+        return value
+    code = lang if lang in {"en", "hy", "ru"} else "en"
+    for old in ("/en/", "/hy/", "/ru/"):
+        if old in value:
+            return value.replace(old, f"/{code}/", 1)
+    return value
+
+
+def _support_contact_fields(lang: str = "en") -> dict[str, str]:
     """Return only non-empty support/author contact fields."""
     fields = {
         "author_name": settings.app_author_name.strip(),
         "author_website": settings.app_author_website.strip(),
         "support_email": settings.app_support_email.strip(),
+        "info_email": settings.app_info_email.strip(),
         "support_phone": settings.app_support_phone.strip(),
         "support_telegram": settings.app_support_telegram.strip(),
-        "support_url": settings.app_support_url.strip(),
-        "documentation_url": settings.app_documentation_url.strip(),
+        "support_url": localize_public_url(settings.app_support_url, lang),
+        "documentation_url": localize_public_url(settings.app_documentation_url, lang),
+        "contact_url": localize_public_url(settings.app_contact_url, lang),
+        "demo_url": settings.app_demo_url.strip(),
+        "community_url": localize_public_url(settings.app_community_url, lang),
     }
     return {key: value for key, value in fields.items() if value}
 
@@ -212,7 +228,7 @@ async def build_about_payload(*, lang: str = "en", request: Any | None = None) -
     from ditaknet.core.licensing import license_service
 
     license_info = await license_service.status()
-    contacts = _support_contact_fields()
+    contacts = _support_contact_fields(lang=lang)
     notification_on = await telegram_enabled()
     update_status = await get_update_status()
     deployment_mode = detect_deployment_mode()
@@ -221,7 +237,17 @@ async def build_about_payload(*, lang: str = "en", request: Any | None = None) -
     modules = _module_rows(license_info)
     support_configured = any(
         contacts.get(key)
-        for key in ("support_email", "support_phone", "support_telegram", "support_url", "documentation_url")
+        for key in (
+            "support_email",
+            "info_email",
+            "support_phone",
+            "support_telegram",
+            "support_url",
+            "contact_url",
+            "documentation_url",
+            "demo_url",
+            "community_url",
+        )
     )
 
     meta = build_metadata(friendly_missing=True)

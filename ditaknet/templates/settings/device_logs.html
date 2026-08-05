@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}{{ t('settings.devices.logs') }} — {{ device.name }}{% endblock %}
+{% block header %}{{ device.name }}{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+  {% include "settings/_sidebar.html" %}
+  <div class="col-md-9">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <div>
+        <div class="text-muted small">{{ device.adapter_key }} · {{ device.connection_status }} · {{ device.last_connection_at or '—' }}</div>
+        <div class="small">{{ t('settings.devices.last_data') }}: <span class="font-monospace">{{ device.last_received_data or '—' }}</span></div>
+      </div>
+      <a href="/settings/devices" class="btn btn-outline-secondary btn-sm">{{ t('settings.devices.back') }}</a>
+    </div>
+
+    <div class="card border-0 shadow-sm mb-4">
+      <div class="card-header bg-transparent fw-semibold">{{ t('settings.devices.logs') }}</div>
+      <div class="table-responsive">
+        <table class="table table-sm mb-0">
+          <thead><tr><th>Time</th><th>Level</th><th>Message</th></tr></thead>
+          <tbody>
+          {% for log in logs %}
+            <tr>
+              <td class="small">{{ log.created_at }}</td>
+              <td><span class="badge text-bg-light border">{{ log.level }}</span></td>
+              <td class="small">{{ log.message }}</td>
+            </tr>
+          {% else %}
+            <tr><td colspan="3" class="text-muted text-center py-3">—</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card border-0 shadow-sm">
+      <div class="card-header bg-transparent fw-semibold">{{ t('settings.devices.events') }}</div>
+      <div class="table-responsive">
+        <table class="table table-sm mb-0">
+          <thead>
+            <tr>
+              <th>Employee</th><th>Type</th><th>Auth</th><th>Device time</th><th>Server time</th>
+            </tr>
+          </thead>
+          <tbody>
+          {% for event in events %}
+            <tr>
+              <td class="font-monospace small">{{ event.employee_external_id or '—' }}</td>
+              <td>{{ event.event_type }}</td>
+              <td>{{ event.authentication_type }}</td>
+              <td class="small">{{ event.event_time_device or '—' }}</td>
+              <td class="small">{{ event.event_time_server or '—' }}</td>
+            </tr>
+          {% else %}
+            <tr><td colspan="5" class="text-muted text-center py-3">—</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

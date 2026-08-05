@@ -84,12 +84,12 @@ questions:
         - variable: host_network
           label: Host Network
           description: |
-            Enable only when direct LAN discovery, ARP, or ICMP visibility is
-            required. DitakNet then shares the TrueNAS network namespace and
-            binds directly to host port 5833. Port publishing is disabled.
+            Recommended for LAN monitoring. Shares the TrueNAS network namespace
+            so DitakNet sees the real host LAN (not Docker bridge 172.18.x.x),
+            and binds directly to host port 5833. Port publishing is disabled.
           schema:
             type: boolean
-            default: false
+            default: true
         - variable: web_port
           label: WebUI Port
           schema:

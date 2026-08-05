@@ -9,6 +9,7 @@ from ditaknet import database as db
 from ditaknet.api.deps import get_scheduler
 from ditaknet.core.device_ids import format_device_id, parse_device_id
 from ditaknet.core.device_monitoring import build_device_overview
+from ditaknet.core.host_discovery_context import build_host_discovery_context
 from ditaknet.i18n import translate
 from ditaknet.security import require_web_permissions, verify_web_csrf
 from ditaknet.web.routes import render_template
@@ -74,6 +75,7 @@ async def device_detail_page(
     lang = request.session.get("lang", "en")
     canonical_id = format_device_id("host", numeric_id)
     overview = await build_device_overview(numeric_id)
+    discovery = await build_host_discovery_context(host)
     return render_template(
         request,
         "devices/detail.html",
@@ -82,6 +84,7 @@ async def device_detail_page(
             "device_id": canonical_id,
             "overview": overview,
             "device_i18n": _device_i18n(lang),
+            "discovery": discovery,
         },
     )
 

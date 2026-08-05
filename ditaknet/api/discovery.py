@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from ditaknet import database as db
 from ditaknet.api.deps import get_scheduler
+from ditaknet.config import settings
 from ditaknet.core.licensing import LicenseLimitError, license_service
 from ditaknet.discovery import store as discovery_store
 from ditaknet.discovery.networks_service import (
@@ -21,7 +22,13 @@ from ditaknet.discovery.diagnostics import scan_result_payload
 from ditaknet.discovery.scheduler import discovery_scheduler
 from ditaknet.discovery.scan_state import merge_progress
 from ditaknet.discovery.auto_import import import_discovered_device
-from ditaknet.discovery.subnet import detect_local_subnets, normalize_subnets
+from ditaknet.discovery.subnet import (
+    detect_container_subnets,
+    detect_local_subnets,
+    normalize_subnets,
+    reject_container_scan_targets,
+    validate_scan_size,
+)
 from ditaknet.resilience import get_request_id
 from ditaknet.security import AuthenticatedUser, require_permissions
 
@@ -151,7 +158,11 @@ async def list_subnets(
     user: AuthenticatedUser = Depends(require_permissions("read")),
 ):
     local = detect_local_subnets()
-    return {"local_subnets": local, "examples": ["192.168.1.0/24", "10.0.0.0/24"]}
+    return {
+        "local_subnets": local,
+        "container_subnets": detect_container_subnets(),
+        "examples": ["192.168.1.0/24", "10.0.0.0/24"],
+    }
 
 
 @router.post("/scans", status_code=201)
@@ -175,11 +186,15 @@ async def create_scan(
     if payload.detect_local and not subnets:
         subnets = detect_local_subnets()
     try:
-        normalized = normalize_subnets(subnets) if subnets else []
+        normalized = reject_container_scan_targets(subnets) if subnets else []
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not normalized:
         raise HTTPException(status_code=400, detail="At least one private subnet is required")
+    try:
+        validate_scan_size(normalized, settings.discovery_max_hosts_per_scan)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     monitored = await discovery_store.list_monitored_networks(enabled_only=True)
     if monitored:
         allowed = {str(n.get("cidr") or "") for n in monitored}
@@ -198,7 +213,15 @@ async def create_scan(
         json.dumps(normalized),
         request_id=get_request_id(request),
     )
-    await discovery_scheduler.start_scan(scan["id"], normalized, payload.profile)
+    try:
+        await discovery_scheduler.start_scan(scan["id"], normalized, payload.profile)
+    except RuntimeError as exc:
+        await db.update_discovery_scan(
+            scan["id"],
+            status="failed",
+            error_message=str(exc),
+        )
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return scan
 
 

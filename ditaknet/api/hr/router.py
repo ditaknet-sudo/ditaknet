@@ -88,6 +88,7 @@ class EmployeeCreate(BaseModel):
     employment_status: str = Field("active", pattern="^(active|inactive|suspended)$")
     hire_date: str = ""
     notes: str = ""
+    work_mode: str = Field("onsite", pattern="^(onsite|remote)$")
     privacy_notice_accepted: bool = False
 
 
@@ -229,6 +230,7 @@ async def api_list_employees(
     department_id: int | None = Query(None),
     group_id: int | None = Query(None),
     employment_status: str = Query(""),
+    work_mode: str = Query(""),
     user: AuthenticatedUser = Depends(require_hr_permissions("hr.view")),
 ):
     scope = await _scope(user)
@@ -237,6 +239,7 @@ async def api_list_employees(
         department_id=department_id,
         group_id=group_id,
         employment_status=employment_status,
+        work_mode=work_mode,
         department_ids=scope,
     )
 
@@ -274,6 +277,129 @@ async def api_update_employee(
     if not employee:
         raise HTTPException(status_code=404, detail="Employee not found")
     return employee
+
+
+@router.post("/employees/{employee_id}/app-checkin-token", dependencies=[Depends(require_hr_feature)])
+async def api_rotate_app_checkin_token(
+    employee_id: int,
+    user: AuthenticatedUser = Depends(require_hr_permissions("hr.manage_employees")),
+):
+    try:
+        await assert_employee_in_scope(employee_id, user)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    from ditaknet.core.hr import remote_checkin as remote
+
+    try:
+        link = await remote.rotate_link(employee_id, actor=user.username)
+    except remote.RemoteCheckinError as exc:
+        raise HTTPException(status_code=400, detail={"error": exc.code, "message": exc.message}) from exc
+    return link
+
+
+@router.post("/employees/{employee_id}/remote-link/generate", dependencies=[Depends(require_hr_feature)])
+async def api_generate_remote_link(
+    employee_id: int,
+    user: AuthenticatedUser = Depends(require_hr_permissions("hr.manage_employees")),
+):
+    try:
+        await assert_employee_in_scope(employee_id, user)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    from ditaknet.core.hr import remote_checkin as remote
+
+    try:
+        return await remote.generate_link(employee_id, actor=user.username)
+    except remote.RemoteCheckinError as exc:
+        raise HTTPException(status_code=400, detail={"error": exc.code, "message": exc.message}) from exc
+
+
+@router.post("/employees/{employee_id}/remote-link/rotate", dependencies=[Depends(require_hr_feature)])
+async def api_rotate_remote_link(
+    employee_id: int,
+    user: AuthenticatedUser = Depends(require_hr_permissions("hr.manage_employees")),
+):
+    return await api_rotate_app_checkin_token(employee_id, user)
+
+
+@router.post("/employees/{employee_id}/remote-link/enable", dependencies=[Depends(require_hr_feature)])
+async def api_enable_remote_link(
+    employee_id: int,
+    user: AuthenticatedUser = Depends(require_hr_permissions("hr.manage_employees")),
+):
+    try:
+        await assert_employee_in_scope(employee_id, user)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    from ditaknet.core.hr import remote_checkin as remote
+
+    try:
+        return await remote.set_link_enabled(employee_id, enabled=True, actor=user.username)
+    except remote.RemoteCheckinError as exc:
+        raise HTTPException(status_code=400, detail={"error": exc.code, "message": exc.message}) from exc
+
+
+@router.post("/employees/{employee_id}/remote-link/disable", dependencies=[Depends(require_hr_feature)])
+async def api_disable_remote_link(
+    employee_id: int,
+    user: AuthenticatedUser = Depends(require_hr_permissions("hr.manage_employees")),
+):
+    try:
+        await assert_employee_in_scope(employee_id, user)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    from ditaknet.core.hr import remote_checkin as remote
+
+    try:
+        return await remote.set_link_enabled(employee_id, enabled=False, actor=user.username)
+    except remote.RemoteCheckinError as exc:
+        raise HTTPException(status_code=400, detail={"error": exc.code, "message": exc.message}) from exc
+
+
+@router.post("/employees/{employee_id}/remote-link/revoke", dependencies=[Depends(require_hr_feature)])
+async def api_revoke_remote_link(
+    employee_id: int,
+    user: AuthenticatedUser = Depends(require_hr_permissions("hr.manage_employees")),
+):
+    try:
+        await assert_employee_in_scope(employee_id, user)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    from ditaknet.core.hr import remote_checkin as remote
+
+    try:
+        return await remote.revoke_link(employee_id, actor=user.username)
+    except remote.RemoteCheckinError as exc:
+        raise HTTPException(status_code=400, detail={"error": exc.code, "message": exc.message}) from exc
+
+
+@router.get("/employees/{employee_id}/remote-link", dependencies=[Depends(require_hr_feature)])
+async def api_get_remote_link(
+    employee_id: int,
+    user: AuthenticatedUser = Depends(require_hr_permissions("hr.view")),
+):
+    try:
+        await assert_employee_in_scope(employee_id, user)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    from ditaknet.core.hr import remote_checkin as remote
+
+    return await remote.get_employee_remote_summary(employee_id)
+
+
+@router.get("/employees/{employee_id}/remote-events", dependencies=[Depends(require_hr_feature)])
+async def api_list_remote_events(
+    employee_id: int,
+    limit: int = Query(50, ge=1, le=500),
+    user: AuthenticatedUser = Depends(require_hr_permissions("hr.view")),
+):
+    try:
+        await assert_employee_in_scope(employee_id, user)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    from ditaknet.core.hr import remote_checkin as remote
+
+    return await remote.list_events(employee_id, limit=limit)
 
 
 # ─── Attendance ───────────────────────────────────────────

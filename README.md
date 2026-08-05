@@ -4,6 +4,10 @@ DitakNet currently includes the complete Professional edition for every
 self-hosted Docker or TrueNAS installation. No activation code, trial period,
 payment flow, or external licensing server is required.
 
+Supported production installs are **Docker** and **TrueNAS only**. Do not run
+`pip install` on the host — runtime dependencies are baked into the image
+during `docker build`.
+
 This folder contains the DitakNet monitoring server setup.
 
 ## Run
@@ -64,7 +68,7 @@ exports.
 
 ## Version and updates
 
-Current app version: **2.0.3**.
+Current app version: **2.0.4**.
 
 - Pushing code to GitHub does **not** auto-update running customer servers.
 - The existing `ghcr.io/ditaknet-sudo/ditaknet:2.0.1` image is a legacy,

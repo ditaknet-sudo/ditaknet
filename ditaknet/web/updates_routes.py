@@ -44,6 +44,6 @@ async def settings_updates_page(
             "github_repository": github_repo,
             "backup_configured": backup_configured,
             "asset_build": UPDATES_ASSET_BUILD,
-            "t": lambda k, **kw: translate(k, lang, **kw),
+            "t": (lambda k, *a, **kw: (lambda _t: (a[0] if a and (_t == k or not _t) else _t))(translate(k, lang, **kw))),
         },
     )

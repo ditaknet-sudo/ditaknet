@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}{{ device.ip_address }} — Discovery{% endblock %}
+{% block page_title %}Discovered device{% endblock %}
+
+{% block actions %}
+<a href="/discovery?tab=results{% if device.scan_id %}&scan_id={{ device.scan_id }}{% endif %}" class="btn btn-outline-secondary btn-sm">Back to results</a>
+{% endblock %}
+
+{% block content %}
+<div class="card border-0 shadow-sm mb-4">
+  <div class="card-body">
+    <div class="d-flex flex-wrap justify-content-between gap-3">
+      <div>
+        <div class="font-monospace fs-4">{{ device.ip_address }}</div>
+        <div class="text-muted">{{ structured.hostname or device.hostname or 'No hostname discovered' }}</div>
+      </div>
+      <div class="text-end">
+        <div><span class="badge text-bg-light border">{{ structured.device_type }}</span> {{ structured.confidence }}%</div>
+        <div class="small text-muted mt-1">{{ device.discovery_source or '—' }} · {{ device.last_seen_at or '—' }}</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-md-6">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-header bg-transparent fw-semibold">Identity</div>
+      <div class="card-body">
+        <dl class="row mb-0">
+          <dt class="col-4">MAC</dt>
+          <dd class="col-8 font-monospace">{% if structured.mac %}{{ structured.mac }}{% else %}—{% endif %}</dd>
+          {% if structured.mac_status %}
+          <dt class="col-4">MAC status</dt>
+          <dd class="col-8 small">{{ structured.mac_status }}</dd>
+          {% endif %}
+          <dt class="col-4">Vendor</dt>
+          <dd class="col-8">{{ structured.vendor or '—' }}</dd>
+          <dt class="col-4">Hostname</dt>
+          <dd class="col-8">{{ structured.hostname or '—' }}</dd>
+          <dt class="col-4">Sources</dt>
+          <dd class="col-8">{{ structured.sources|join(', ') if structured.sources else '—' }}</dd>
+          <dt class="col-4">Hostname sources</dt>
+          <dd class="col-8">{{ hostname_sources|join(', ') if hostname_sources else '—' }}</dd>
+        </dl>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-6">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-header bg-transparent fw-semibold">Classification</div>
+      <div class="card-body">
+        <div class="mb-2">Type: <strong>{{ structured.device_type }}</strong> · Confidence: <strong>{{ structured.confidence }}%</strong></div>
+        <div class="small text-muted mb-1">Reasons</div>
+        <ul class="small mb-3">
+          {% for reason in structured.reasons %}<li>{{ reason }}</li>{% else %}<li class="text-muted">No strong evidence beyond reachability</li>{% endfor %}
+        </ul>
+        <div class="small text-muted mb-1">Open ports</div>
+        <div class="font-monospace small">{{ structured.open_ports|join(', ') if structured.open_ports else '—' }}</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-md-6">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-header bg-transparent fw-semibold">SNMP</div>
+      <div class="card-body small">
+        {% if snmp.configured and (snmp.sysName or snmp.sysDescr) %}
+        <div><strong>sysName:</strong> {{ snmp.sysName or '—' }}</div>
+        <div><strong>sysDescr:</strong> {{ snmp.sysDescr or '—' }}</div>
+        <div><strong>sysObjectID:</strong> {{ snmp.sysObjectID or '—' }}</div>
+        {% else %}
+        <div class="text-muted">{{ snmp.message or 'SNMP not configured' }}</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-md-6">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-header bg-transparent fw-semibold">Diagnostics</div>
+      <div class="card-body small">
+        {% if structured.diagnostics %}
+        <ul class="mb-0">{% for item in structured.diagnostics %}<li>{{ item }}</li>{% endfor %}</ul>
+        {% else %}
+        <div class="text-muted">No incomplete-discovery diagnostics for this host.</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

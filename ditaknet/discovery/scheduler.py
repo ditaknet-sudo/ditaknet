@@ -9,10 +9,16 @@ from typing import Any
 from loguru import logger
 
 from ditaknet import database as db
+from ditaknet.config import settings
 from ditaknet.discovery.diagnostics import build_scan_diagnostics
 from ditaknet.discovery.inventory import upsert_discovered_device
 from ditaknet.discovery.scanner import NetworkScanner, ScanProgress
-from ditaknet.discovery.subnet import iter_hosts, normalize_subnets
+from ditaknet.discovery.subnet import (
+    is_likely_container_subnet,
+    normalize_subnets,
+    reject_container_scan_targets,
+    validate_scan_size,
+)
 from ditaknet.resilience import create_background_task
 
 
@@ -72,6 +78,13 @@ class DiscoveryScheduler:
         subnets: list[str],
         profile: str = "normal",
     ) -> None:
+        self._tasks = {
+            active_id: task
+            for active_id, task in self._tasks.items()
+            if not task.done()
+        }
+        if self._tasks:
+            raise RuntimeError("Another discovery scan is already running")
         if scan_id in self._tasks and not self._tasks[scan_id].done():
             raise RuntimeError(f"Scan {scan_id} already running")
         self._cancel_flags[scan_id] = False
@@ -93,11 +106,49 @@ class DiscoveryScheduler:
         await db.update_discovery_scan(scan_id, status="cancelled")
         return True
 
+    async def cancel_container_network_scans(self) -> int:
+        """Cancel any running/pending scans that target Docker bridge networks."""
+        cancelled = 0
+        for scan in await db.list_discovery_scans(limit=50):
+            status = str(scan.get("status") or "")
+            if status not in {"pending", "running"}:
+                continue
+            try:
+                raw = json.loads(scan.get("subnets_json") or "[]")
+            except (TypeError, json.JSONDecodeError):
+                continue
+            targets = [str(item) for item in raw if item]
+            if not any(is_likely_container_subnet(cidr) for cidr in targets):
+                continue
+            await self.cancel_scan(int(scan["id"]))
+            cancelled += 1
+            logger.warning(
+                "Cancelled discovery scan {} targeting container network(s): {}",
+                scan["id"],
+                targets,
+            )
+        return cancelled
+
+    async def shutdown(self) -> None:
+        """Cancel and drain every scan before the database is closed."""
+        for scan_id in list(self._tasks):
+            try:
+                await self.cancel_scan(scan_id)
+            except Exception as exc:
+                logger.warning("Failed to stop discovery scan {}: {}", scan_id, exc)
+        self._tasks.clear()
+        self._cancel_flags.clear()
+
     async def _run_scan(self, scan_id: int, subnets: list[str], profile: str) -> None:
         progress = self._progress[scan_id]
         try:
-            normalized = normalize_subnets(subnets)
-            total_hosts = sum(1 for cidr in normalized for _ in iter_hosts(cidr))
+            normalized = reject_container_scan_targets(subnets)
+            if not normalized:
+                raise ValueError("At least one private LAN subnet is required")
+            total_hosts = validate_scan_size(
+                normalized,
+                settings.discovery_max_hosts_per_scan,
+            )
             progress.total = total_hosts
             progress.probe_methods = ["icmp_ping", "tcp_connect"]
             logger.info(

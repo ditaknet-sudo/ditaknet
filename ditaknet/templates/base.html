@@ -68,7 +68,8 @@
               <a
                 class="sidebar-nav-item sidebar-link{% if is_active %} is-active active{% endif %}"
                 href="{{ item.route }}"
-                title="{{ item_label }}"
+                aria-label="{{ item_label }}"
+                data-label="{{ item_label }}"
                 {% if status_key %}data-nav-status="{{ status_key }}"{% endif %}
                 {% if is_active %}aria-current="page"{% endif %}
               >

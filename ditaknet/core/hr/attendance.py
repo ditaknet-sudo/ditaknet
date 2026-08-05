@@ -482,6 +482,21 @@ async def manual_check_in_out(
     return event
 
 
+async def app_check_in_out(*, token: str, action: str) -> dict[str, Any]:
+    """Legacy form adapter → secure remote check-in events."""
+    from ditaknet.core.hr import remote_checkin as remote
+
+    if action not in {"in", "out"}:
+        raise ValueError("action must be 'in' or 'out'")
+    event_type = "check_in" if action == "in" else "check_out"
+    event = await remote.record_event(token, event_type=event_type)
+    return {
+        "employee": {"id": event.get("employee_id")},
+        "action": action,
+        "event": event,
+    }
+
+
 async def manual_correction(
     *,
     employee_id: int,

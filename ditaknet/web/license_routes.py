@@ -15,7 +15,7 @@ router = APIRouter(include_in_schema=False, dependencies=[Depends(verify_web_csr
 
 def _ctx(request: Request, **extra):
     lang = request.session.get("lang", "en")
-    base = {"lang": lang, "t": lambda key, **kw: translate(key, lang, **kw)}
+    base = {"lang": lang, "t": (lambda k, *a, **kw: (lambda _t: (a[0] if a and (_t == k or not _t) else _t))(translate(k, lang, **kw)))}
     base.update(extra)
     return base
 
