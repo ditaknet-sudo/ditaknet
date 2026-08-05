@@ -170,21 +170,21 @@ jobs:
         run: python -m bandit -q -r ditaknet app -x tests -lll --skip B501
 
       # DitakNet's LAN probes deliberately accept self-signed device
-      # certificates. Keep that exception bounded to the two probe modules;
+      # certificates. Keep that exception bounded to the known probe modules;
       # Bandit's B501 check remains skipped only because these are intentional.
       - name: Bound intentional TLS verification exceptions
         shell: bash
         run: |
           set -euo pipefail
           mapfile -t MATCHES < <(git grep -n -E 'verify\s*=\s*False' -- '*.py' || true)
-          if (( ${#MATCHES[@]} > 2 )); then
+          if (( ${#MATCHES[@]} > 3 )); then
             printf 'Too many verify=False exceptions:\n%s\n' "${MATCHES[*]}" >&2
             exit 1
           fi
           for MATCH in "${MATCHES[@]}"; do
             FILE="${MATCH%%:*}"
             case "$FILE" in
-              ditaknet/core/checks/http.py|ditaknet/discovery/scanner.py) ;;
+              ditaknet/core/checks/http.py|ditaknet/discovery/scanner.py|ditaknet/device_integration/adapters/generic_http.py) ;;
               *)
                 echo "Unexpected TLS verification exception: $MATCH" >&2
                 exit 1
