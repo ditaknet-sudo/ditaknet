@@ -51,6 +51,7 @@ No changes yet.
   allowance to 60 seconds.
 - Pinned Docker and TrueNAS deployment examples to the exact 2.0.4 release tag.
 - Documented Docker / TrueNAS as the only supported production install paths.
+- Bumped `cryptography` to 50.0.0 to clear the pip-audit gate for release.
 
 ## [2.0.3] - 2026-07-27
 

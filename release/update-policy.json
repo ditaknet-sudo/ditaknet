@@ -1,6 +1,6 @@
 {
   "minimum_current_version": "2.0.0",
-  "maximum_current_version": "2.0.1",
+  "maximum_current_version": "2.0.4",
   "requires_backup": true,
   "allow_major_upgrade": false,
   "target_schema_revision": 1,
