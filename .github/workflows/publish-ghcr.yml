@@ -97,6 +97,10 @@ jobs:
           fi
 
           if [[ "$REF_TYPE" == "tag" || "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            # Checkout may leave a stale tokenized remote URL after
+            # persist-credentials: false; force a clean public HTTPS remote
+            # before the ancestry fetches required for release tags.
+            git remote set-url origin "https://github.com/ditaknet-sudo/ditaknet.git"
             git fetch --force origin \
               "refs/tags/v$VERSION:refs/tags/v$VERSION"
             git fetch --force --no-tags origin main:refs/remotes/origin/main
