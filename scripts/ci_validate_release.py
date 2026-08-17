@@ -151,6 +151,16 @@ def main() -> int:
                     "TrueNAS catalog image tag",
                 ),
                 _capture(
+                    "truenas-official-catalog/ix-dev/community/ditaknet/app.yaml",
+                    r'^app_version:\s*["\']?([^"\'\s]+)["\']?\s*$',
+                    "TrueNAS official submission app_version",
+                ),
+                _capture(
+                    "truenas-official-catalog/ix-dev/community/ditaknet/ix_values.yaml",
+                    r'^\s*tag:\s*["\']?([^"\'\s]+)["\']?\s*$',
+                    "TrueNAS official submission image tag",
+                ),
+                _capture(
                     "README.md",
                     r"Current app version:\s*\*\*([^*]+)\*\*",
                     "README current version",

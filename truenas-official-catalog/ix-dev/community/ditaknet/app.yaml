@@ -1,0 +1,40 @@
+app_version: 2.0.5
+capabilities:
+  - description: DitakNet is able to use raw and packet sockets
+    name: NET_RAW
+categories:
+  - monitoring
+changelog_url: https://github.com/ditaknet-sudo/ditaknet/releases
+date_added: "2026-08-17"
+description: Self-hosted monitoring server for local business networks, devices, services, alerts, backups, and infrastructure visibility.
+home: https://ditaknet.com
+host_mounts: []
+icon: https://raw.githubusercontent.com/ditaknet-sudo/ditaknet/main/truenas-catalog/icons/icon.svg
+keywords:
+  - monitoring
+  - networking
+  - discovery
+  - infrastructure
+  - alerts
+lib_version: 2.3.11
+lib_version_hash: 874636814efb275e5276ea9d709b7cd665fed42bb1d50328e853d9253a2e1229
+maintainers:
+  - email: dev@truenas.com
+    name: truenas
+    url: https://www.truenas.com/
+name: ditaknet
+run_as_context:
+  - description: Container [ditaknet] can run as any non-root user and group.
+    gid: 568
+    group_name: Host group is [apps]
+    uid: 568
+    user_name: Host user is [apps]
+screenshots: []
+sources:
+  - https://apps.truenas.com/catalog/ditaknet_community/
+  - https://github.com/ditaknet-sudo/ditaknet
+  - https://github.com/ditaknet-sudo/ditaknet/pkgs/container/ditaknet
+  - https://ditaknet.com
+title: DitakNet
+train: community
+version: 1.0.0

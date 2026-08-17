@@ -10,6 +10,40 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 No changes yet.
 
+## [2.0.5] - 2026-08-17
+
+### Added
+
+- Added a production-quality TrueNAS Community App contribution package under
+  `truenas-official-catalog/ix-dev/community/ditaknet/`, including the native
+  install form, official library template, basic and advanced-discovery test
+  values, and non-root storage permission handling.
+- Added a TrueNAS Community submission guide and catalog-readiness audit report
+  that distinguish official Discover visibility from Custom App installation.
+- Added regression coverage for the new catalog package, its conditional
+  `NET_RAW` mode, storage contract, release image pin, and visibility wording.
+
+### Changed
+
+- Advanced ICMP discovery is disabled by default in the official submission
+  package and conditionally adds only `NET_RAW` when explicitly enabled.
+- Added persistent `/app/config` and `/app/plugins` entries to the submission
+  form; `/app/plugins` remains writable because production startup validates it.
+- Updated Docker and TrueNAS release defaults to the immutable `2.0.5` tag.
+
+### Security
+
+- Kept the application non-root as UID/GID `568:568`, dropped all capabilities
+  in ordinary mode, and retained a read-only root filesystem with a bounded
+  writable `/tmp` tmpfs.
+- Added no passwords, activation fields, placeholder secrets, demo data, or
+  host networking to the catalog template.
+
+This packaging release does not change the database schema, backup format,
+runtime API, web port, default UID/GID, or state-migration behavior. It prepares
+the contribution for upstream TrueNAS review; it does not claim that DitakNet
+has already been accepted into or published by TrueNAS Discover.
+
 ## [2.0.4] - 2026-08-05
 
 ### Added

@@ -1,0 +1,55 @@
+TZ: Asia/Yerevan
+
+ditaknet:
+  enable_network_discovery: true
+
+run_as:
+  user: 568
+  group: 568
+
+network:
+  web_port:
+    bind_mode: published
+    port_number: 30081
+    host_ips: []
+
+ix_volumes:
+  data: /opt/tests/mnt/ditaknet-discovery/data
+  backups: /opt/tests/mnt/ditaknet-discovery/backups
+  logs: /opt/tests/mnt/ditaknet-discovery/logs
+  config: /opt/tests/mnt/ditaknet-discovery/config
+  plugins: /opt/tests/mnt/ditaknet-discovery/plugins
+
+storage:
+  data:
+    type: ix_volume
+    ix_volume_config:
+      dataset_name: data
+      create_host_path: true
+  backups:
+    type: ix_volume
+    ix_volume_config:
+      dataset_name: backups
+      create_host_path: true
+  logs:
+    type: ix_volume
+    ix_volume_config:
+      dataset_name: logs
+      create_host_path: true
+  config:
+    type: ix_volume
+    ix_volume_config:
+      dataset_name: config
+      create_host_path: true
+  plugins:
+    type: ix_volume
+    ix_volume_config:
+      dataset_name: plugins
+      create_host_path: true
+
+resources:
+  limits:
+    cpus: 2.0
+    memory: 2048
+
+ci: true

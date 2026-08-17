@@ -4,7 +4,7 @@
 # docs/UPGRADE.md. Starting first with unset values attaches empty volumes.
 services:
   storage-init:
-    image: ghcr.io/ditaknet-sudo/ditaknet:${DITAKNET_VERSION:-2.0.4}
+    image: ghcr.io/ditaknet-sudo/ditaknet:${DITAKNET_VERSION:-2.0.5}
     pull_policy: missing
     restart: "no"
     network_mode: none
@@ -35,7 +35,7 @@ services:
       - ditaknet-plugins:/app/plugins
 
   ditaknet:
-    image: ghcr.io/ditaknet-sudo/ditaknet:${DITAKNET_VERSION:-2.0.4}
+    image: ghcr.io/ditaknet-sudo/ditaknet:${DITAKNET_VERSION:-2.0.5}
     # Exact release tags are immutable. Reuse the cached image for offline
     # restarts; change DITAKNET_VERSION and run `docker compose pull` to update.
     pull_policy: missing
@@ -58,8 +58,8 @@ services:
     environment:
       # Keep runtime metadata aligned when an operator upgrades only the image
       # through DITAKNET_VERSION; these override the version in runtime.env.
-      APP_VERSION: ${DITAKNET_VERSION:-2.0.4}
-      IMAGE_TAG: ${DITAKNET_VERSION:-2.0.4}
+      APP_VERSION: ${DITAKNET_VERSION:-2.0.5}
+      IMAGE_TAG: ${DITAKNET_VERSION:-2.0.5}
       # DITAKNET_HOST_SUBNETS is read from config/runtime.env (env_file).
       # Do not override it here with an empty ${VAR:-} — that hides the host LAN.
     ports:

@@ -8,7 +8,6 @@ from pathlib import Path
 
 import yaml
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -239,3 +238,143 @@ def test_migration_and_rollback_docs_have_required_safety_steps() -> None:
     assert "offline_restore" in safety
     assert "wal_checkpoint(TRUNCATE)" in safety
     assert "Offline recovery" in safety
+
+
+def test_official_catalog_submission_pack_contract() -> None:
+    base = ROOT / "truenas-official-catalog/ix-dev/community/ditaknet"
+    required = {
+        "app.yaml",
+        "ix_values.yaml",
+        "questions.yaml",
+        "README.md",
+        "templates/docker-compose.yaml",
+        "templates/test_values/basic-values.yaml",
+        "templates/test_values/discovery-values.yaml",
+    }
+    assert all((base / relative).is_file() for relative in required)
+
+    version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    app = _yaml(str((base / "app.yaml").relative_to(ROOT)))
+    values = _yaml(str((base / "ix_values.yaml").relative_to(ROOT)))
+
+    assert app["name"] == "ditaknet"
+    assert app["title"] == "DitakNet"
+    assert app["train"] == "community"
+    assert app["categories"] == ["monitoring"]
+    assert app["description"] == (
+        "Self-hosted monitoring server for local business networks, devices, "
+        "services, alerts, backups, and infrastructure visibility."
+    )
+    assert app["home"] == "https://ditaknet.com"
+    assert app["app_version"] == version
+    assert app["version"] == "1.0.0"
+    assert app["lib_version"] == "2.3.11"
+    assert app["lib_version_hash"] == (
+        "874636814efb275e5276ea9d709b7cd665fed42bb1d50328e853d9253a2e1229"
+    )
+    assert app["run_as_context"][0]["uid"] == 568
+    assert app["run_as_context"][0]["gid"] == 568
+    assert app["capabilities"] == [
+        {
+            "description": "DitakNet is able to use raw and packet sockets",
+            "name": "NET_RAW",
+        }
+    ]
+    assert app["screenshots"] == []
+    assert values["images"]["image"] == {
+        "repository": "ghcr.io/ditaknet-sudo/ditaknet",
+        "tag": version,
+    }
+    assert values["consts"]["internal_web_port"] == 5833
+
+
+def test_official_catalog_questions_and_render_modes_are_safe() -> None:
+    base = ROOT / "truenas-official-catalog/ix-dev/community/ditaknet"
+    questions = _yaml(str((base / "questions.yaml").relative_to(ROOT)))
+    top = {question["variable"]: question for question in questions["questions"]}
+
+    assert top["TZ"]["schema"]["default"] == "Asia/Yerevan"
+    ditaknet = {
+        item["variable"]: item for item in top["ditaknet"]["schema"]["attrs"]
+    }
+    assert ditaknet["enable_network_discovery"]["schema"]["default"] is False
+
+    network = {
+        item["variable"]: item for item in top["network"]["schema"]["attrs"]
+    }
+    web_port = {
+        item["variable"]: item
+        for item in network["web_port"]["schema"]["attrs"]
+    }
+    assert web_port["port_number"]["schema"]["default"] == 5833
+
+    storage = {
+        item["variable"]: item for item in top["storage"]["schema"]["attrs"]
+    }
+    assert set(storage) == {"data", "backups", "logs", "config", "plugins"}
+    assert all(
+        item["schema"]["attrs"][0]["schema"]["default"] == "ix_volume"
+        for item in storage.values()
+    )
+
+    questions_text = (base / "questions.yaml").read_text(encoding="utf-8").lower()
+    for forbidden in ("license", "trial", "payment", "activation", "secret_key"):
+        assert forbidden not in questions_text
+
+    template = (base / "templates/docker-compose.yaml").read_text(encoding="utf-8")
+    assert 'c1.set_user(values.run_as.user, values.run_as.group)' in template
+    assert 'c1.set_read_only(True)' in template
+    assert 'c1.add_caps(["NET_RAW"])' in template
+    assert "if values.ditaknet.enable_network_discovery" in template
+    assert "http://127.0.0.1:5833/health" in template
+    assert "data.get('status') == 'healthy'" in template
+    assert 'c1.environment.add_env("APP_HOST", "0.0.0.0")' in template
+    assert 'c1.environment.add_env("APP_PORT", values.consts.internal_web_port)' in template
+    assert 'c1.environment.add_env("PYTHONUNBUFFERED", "1")' in template
+    for target in ("data", "backups", "logs", "config", "plugins"):
+        assert f'c1.add_storage("/app/{target}"' in template
+
+    basic = _yaml(
+        str((base / "templates/test_values/basic-values.yaml").relative_to(ROOT))
+    )
+    discovery = _yaml(
+        str((base / "templates/test_values/discovery-values.yaml").relative_to(ROOT))
+    )
+    assert basic["ditaknet"]["enable_network_discovery"] is False
+    assert discovery["ditaknet"]["enable_network_discovery"] is True
+    assert basic["network"]["web_port"]["port_number"] == 30080
+    assert discovery["network"]["web_port"]["port_number"] == 30081
+    for test_values in (basic, discovery):
+        assert test_values["run_as"] == {"user": 568, "group": 568}
+        assert set(test_values["storage"]) == {
+            "data",
+            "backups",
+            "logs",
+            "config",
+            "plugins",
+        }
+
+
+def test_official_catalog_submission_docs_state_the_visibility_blockers() -> None:
+    version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    guide = (
+        ROOT / "DOCUMENTS_OUTSIDE_SERVER/TRUENAS_COMMUNITY_APP_SUBMISSION_GUIDE.md"
+    ).read_text(encoding="utf-8")
+    report = (
+        ROOT
+        / "DOCUMENTS_OUTSIDE_SERVER/audit-reports/DITAKNET_TRUENAS_CATALOG_READINESS_REPORT.md"
+    ).read_text(encoding="utf-8")
+
+    for required in (
+        "not yet available in TrueNAS Discover",
+        "Custom App",
+        "Install via YAML",
+        f"ghcr.io/ditaknet-sudo/ditaknet:{version}",
+        "truenas/apps",
+        "media.sys.truenas.net/apps",
+        "Preferred Trains",
+        "Refresh Catalog",
+    ):
+        assert required in guide
+    assert "Visible in TrueNAS Discover now:** **No" in report
+    assert "One external blocker" in report

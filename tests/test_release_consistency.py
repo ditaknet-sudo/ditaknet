@@ -48,6 +48,14 @@ def test_all_release_version_sources_match() -> None:
         "README": _capture(
             "README.md", r"^Current app version:\s*\*\*([^*]+)\*\*\.\s*$"
         ),
+        "TrueNAS official submission app": _capture(
+            "truenas-official-catalog/ix-dev/community/ditaknet/app.yaml",
+            r"^app_version:\s*([^\s]+)$",
+        ),
+        "TrueNAS official submission image": _capture(
+            "truenas-official-catalog/ix-dev/community/ditaknet/ix_values.yaml",
+            r"^\s*tag:\s*([^\s]+)$",
+        ),
     }
 
     assert versions == {name: expected for name in versions}, versions
