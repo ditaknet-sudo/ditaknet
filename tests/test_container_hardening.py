@@ -27,6 +27,7 @@ def test_dockerfile_uses_digest_pinned_base_and_non_root_runtime() -> None:
     assert "data.get('status') == 'healthy'" in dockerfile
     assert "pip uninstall --yes setuptools wheel" in dockerfile
     assert "pip uninstall --yes pip" in dockerfile
+    assert re.search(r"^\s+util-linux\s+\\$", dockerfile, re.MULTILINE)
 
 
 def test_web_process_owns_data_lock_before_opening_sqlite() -> None:

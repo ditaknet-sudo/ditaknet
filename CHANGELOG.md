@@ -33,6 +33,9 @@ No changes yet.
 
 ### Security
 
+- Refreshed the digest-pinned Python 3.11 slim base and explicitly upgraded the
+  Debian `util-linux` family to the security-fixed `2.41.5-0+deb13u1` release,
+  resolving `CVE-2026-53615` reported by the release image gate.
 - Kept the application non-root as UID/GID `568:568`, dropped all capabilities
   in ordinary mode, and retained a read-only root filesystem with a bounded
   writable `/tmp` tmpfs.
